@@ -28,7 +28,6 @@ const LINES: RouteLines = {
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
-    'claude-deepseek': { standard: 'vendor/model-o max', max: 'vendor/model-o max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d max', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },
@@ -773,10 +772,10 @@ describe('live frame', () => {
         const rows = compact([okUsage(id, windows)], { slots: [{ id, usage: okUsage(id, windows), probing: extra.spinner !== undefined }], ...extra });
         return rows[0].indexOf('#');
       };
-      const columns = [{}, { selected: 0 }, { selected: 0, spinner: 1 }, { spinner: 1 }].flatMap((extra) => ['claude', 'claude-deepseek'].map((id) => gaugeColumn(id, extra)));
+      const columns = [{}, { selected: 0 }, { selected: 0, spinner: 1 }, { spinner: 1 }].flatMap((extra) => ['claude', 'claude-animus'].map((id) => gaugeColumn(id, extra)));
       expect(new Set(columns)).toEqual(new Set([20]));
-      const note = compact([unavailable('claude-deepseek')], { selected: 0, spinner: 1, slots: [{ id: 'claude-deepseek', usage: unavailable('claude-deepseek'), probing: true }] })[0];
-      expect(note.slice(0, 20)).toBe('▸ claude-deepseek ⠙ ');
+      const note = compact([unavailable('claude-animus')], { selected: 0, spinner: 1, slots: [{ id: 'claude-animus', usage: unavailable('claude-animus'), probing: true }] })[0];
+      expect(note.slice(0, 20)).toBe('▸ claude-animus ⠙   ');
     });
 
     it('keeps long rows within the width when flags and absolute times combine', () => {
@@ -1171,7 +1170,7 @@ describe('route boxes', () => {
     ok('cursor', [{ label: 'total', kind: 'weekly', usedPct: 80, resetsAt: LATER }])
   ];
 
-  const WHY: [string[], string[]] = [['headroom: claude-work binding 77% left (claude 0%, agy 50%)', 'unavailable: claude-deepseek, junie, hermes'], ['rank 1 fable on claude-work: gating 23% used']];
+  const WHY: [string[], string[]] = [['headroom: claude-work binding 77% left (claude 0%, agy 50%)', 'unavailable: junie, hermes'], ['rank 1 fable on claude-work: gating 23% used']];
 
   it('draws nothing under the boxes without why lines', () => {
     const plain = renderLiveFrame(boxView(ROUTED), true, NOW);
@@ -1704,7 +1703,7 @@ describe('remembered panel', () => {
 });
 
 describe('claude status line in the live frame', () => {
-  const ids = ['claude', 'claude-work', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi'];
+  const ids = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi'];
   const usages: ProviderUsage[] = ids.map((id) => ({ id, displayName: id, planLabel: 'plan', windows: [{ label: 'weekly', kind: 'weekly', usedPct: 10 }], fetchedAt: NOW, status: 'ok' }));
   const unavailable: ProviderUsage = { id: 'claude', displayName: 'claude', windows: [], fetchedAt: NOW, status: 'unavailable', reason: 'claude CLI not found in PATH' };
   const frameOf = (status: LiveView['status'], noColor: boolean, slots: (ProviderUsage | undefined)[] = usages) =>
@@ -1717,7 +1716,7 @@ describe('claude status line in the live frame', () => {
 
   it('sits directly under the header of the three claude panels and no other panel', () => {
     const lines = frameOf(MAJOR, true).split('\n');
-    for (const id of ['claude', 'claude-work', 'claude-deepseek']) expect(lines[lines.indexOf(id) + 1]).toBe('status: Partial System Outage');
+    for (const id of ['claude', 'claude-work', 'claude-animus']) expect(lines[lines.indexOf(id) + 1]).toBe('status: Partial System Outage');
     for (const id of ['agy', 'kimi']) expect(lines[lines.indexOf(id) + 1]).not.toContain('status:');
     expect(lines.filter((line) => line.startsWith('status:'))).toHaveLength(3);
   });
@@ -1819,23 +1818,23 @@ describe('narrow terminals', () => {
     routes: { lines: LINES },
     columns
   });
-  const deepseek: ProviderUsage = {
-    id: 'claude-deepseek',
-    displayName: 'claude-deepseek',
-    planLabel: 'monthly · $20.00 of $20.00',
+  const longCaption: ProviderUsage = {
+    id: 'claude-animus',
+    displayName: 'claude-animus',
+    planLabel: 'claude · animus',
     windows: [{ label: 'a very long window label', kind: 'weekly', usedPct: 10, resetsAt: '2026-09-13T14:03:00.000Z' }],
     fetchedAt: NOW,
     status: 'ok'
   };
 
   it('keeps the reset countdown on the summary line when no room is left for the label', () => {
-    const line = renderLiveFrame(view(deepseek, 60), true, NOW).split('\n')[1];
+    const line = renderLiveFrame(view(longCaption, 60), true, NOW).split('\n')[1];
     expect(line.endsWith(' in 4h3m')).toBe(true);
     expect(cellCount(line)).toBeLessThanOrEqual(60);
   });
 
   it('keeps the age on the caption when no room is left for the caption text', () => {
-    const line = renderLiveFrame(view({ ...deepseek, fetchedAt: '2026-09-13T09:57:00.000Z' }, 11), true, NOW)
+    const line = renderLiveFrame(view({ ...longCaption, fetchedAt: '2026-09-13T09:57:00.000Z' }, 11), true, NOW)
       .split('\n')
       .find((text) => text.includes('ago'));
     expect(line?.endsWith(' · 0h3m ago')).toBe(true);
