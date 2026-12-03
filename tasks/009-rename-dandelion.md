@@ -2,7 +2,7 @@
 
 This is a rename refactor: no behaviour changes except user-visible names. Everything the rename does not touch is frozen. After this task the project, its command, and its dashboard are called **dandelion**.
 
-Context for the worker: the human has already renamed the repo directory and updated the two human-frozen config files (`marestail.toml` `[sonar] project_key/project_name = "dandelion"`, `sonar-project.properties`). Everything below that is not in those two files is yours.
+Context for the worker: the human has already renamed the repo directory and updated the frozen config file (`sonar-project.properties`). Everything below that is not in that file is yours.
 
 ## What changes
 
@@ -15,7 +15,7 @@ Context for the worker: the human has already renamed the repo directory and upd
 ## What must not change
 
 - Probe recipes, parsing, window math, gauge rendering (beyond the wordmark), panel order, live mode, exit codes, the layer architecture, and every provider behaviour from tasks 001–008.
-- `marestail.toml`, `sonar-project.properties`, `guidance/`, `features/` (scenario *behaviour* stays; the specifier may adjust names inside scenarios to match).
+- `sonar-project.properties`, `guidance/`, `features/` (scenario *behaviour* stays; the specifier may adjust names inside scenarios to match).
 
 ## QA procedure
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { VALUES, bothNames, emit, perCall, perCallSync, repeat } from './timing.mjs';
 
-const tree = process.env.MARESTAIL_PERF_TREE_PATH ?? process.cwd();
+const tree = process.env.DANDELION_PERF_TREE_PATH ?? process.cwd();
 const main = join(tree, 'src', 'main.ts');
 const appEntry = join(tree, 'src', 'app', 'index.ts');
 const renderEntry = join(tree, 'src', 'render', 'index.ts');

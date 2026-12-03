@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { ROUTE_LINES, routing, writeRoutes } from './routes.mjs';
 import { VALUES, absent, bothNames, emit, perCall, perCallSync } from './timing.mjs';
 
-const tree = process.env.MARESTAIL_PERF_TREE_PATH ?? process.cwd();
+const tree = process.env.DANDELION_PERF_TREE_PATH ?? process.cwd();
 const main = join(tree, 'src', 'main.ts');
 const appEntry = join(tree, 'src', 'app', 'index.ts');
 const renderEntry = join(tree, 'src', 'render', 'index.ts');
@@ -93,7 +93,7 @@ function sessionLog(lines, snapshotLine) {
 const bigLog = sessionLog(BIG_LINES, BIG_LINES - SNAPSHOT_FROM_END);
 const olderLog = sessionLog(BIG_LINES, 400);
 const newerNoSnapshot = sessionLog(NEWER_LINES, undefined);
-const indexLine = (sessionId, updatedAt) => JSON.stringify({ sessionId, createdAt: updatedAt - 5000, updatedAt, projectDir: '/home/max/workspace', taskName: 'Quota Management Task' });
+const indexLine = (sessionId, updatedAt) => JSON.stringify({ sessionId, createdAt: updatedAt - 5000, updatedAt, projectDir: '/home/user/workspace', taskName: 'Quota Management Task' });
 const SMALL = ['session-260902-141349-1p1o', 'session-260912-232341-4bmo', 'session-260918-133428-6ss5', 'session-260918-133514-13cf'];
 function indexOf(newest, older) {
   return [...SMALL.map((id, i) => indexLine(id, 1789000000000 + i)), indexLine(older, 1789735400000), indexLine(newest, 1789736040000), '{"broken"'].join('\n') + '\n';

@@ -1,8 +1,8 @@
 Feature: 023 - block an account that hit its limit, and route around it
 
   Assumptions (the task is silent here):
-  - Claude Code's limit is recognised on `claude`, `claude-work` and `claude-animus`, grok's on `grok`, codex's on `codex` and
-    `codex-animus`, and agy's on `agy` (see the codex and agy scenarios at the end). `claude-deepseek` and `claude-ollama` run the claude CLI against other
+  - Claude Code's limit is recognised on `claude`, `claude-work` and `claude-team`, grok's on `grok`, codex's on `codex` and
+    `codex-team`, and agy's on `agy` (see the codex and agy scenarios at the end). `claude-vendor-a` and `claude-vendor-b` run the claude CLI against other
     vendors, so their errors are not Anthropic limits and they are never blocked by this slice.
   - The final result is the last non-empty line of the child's stdout; when that is not a limit hit, the last non-empty line of
     its stderr. It must parse as a JSON object with `type` "result", `is_error` true and a `result` string whose first clause (the
@@ -76,14 +76,14 @@ Feature: 023 - block an account that hit its limit, and route around it
       | account         | final                                                                  | code | exit | blocked   |
       | claude-work     | the limit result object                                                | 1    | 75   | written   |
       | claude          | the limit result object                                                | 1    | 75   | written   |
-      | claude-animus   | the limit result object on stderr, stdout empty                        | 1    | 75   | written   |
+      | claude-team     | the limit result object on stderr, stdout empty                        | 1    | 75   | written   |
       | claude-work     | the limit result object                                                | 0    | 0    | untouched |
       | claude-work     | the limit sentence as plain text                                       | 1    | 1    | untouched |
       | claude-work     | the limit result object, then one more line of plain text              | 1    | 1    | untouched |
       | claude-work     | a result object with `is_error` false and the limit sentence           | 1    | 1    | untouched |
       | claude-work     | an error result "API Error: 500"                                       | 1    | 1    | untouched |
       | claude-work     | an error result "Done. You've hit your limit of patience" mid-sentence | 1    | 1    | untouched |
-      | claude-deepseek | the limit result object                                                | 1    | 1    | untouched |
+      | claude-vendor-a | the limit result object                                                | 1    | 1    | untouched |
 
   Scenario: Every route skips a blocked account, before evaporation
     Given blocked.json blocks claude-work until 17:00 today, and claude-work would win evaporation
@@ -108,9 +108,9 @@ Feature: 023 - block an account that hit its limit, and route around it
     And with a missing prompt file the same call exits 2 with the usual "dandelion: run: " line
 
   Scenario: Concurrent writers merge
-    Given blocked.json already blocks claude until 18:20 and holds an expired block for claude-animus
+    Given blocked.json already blocks claude until 18:20 and holds an expired block for claude-team
     When a run on claude-work hits its limit resetting at 17:00
-    Then blocked.json holds claude until 18:20 and claude-work until 17:00, and no claude-animus entry
+    Then blocked.json holds claude until 18:20 and claude-work until 17:00, and no claude-team entry
     And when claude-work hits it again naming an earlier time, the later time is kept
 
   Scenario: The child's output and exit are otherwise unchanged

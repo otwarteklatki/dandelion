@@ -206,7 +206,7 @@ describe('reportedUntil', () => {
     expect(reportedUntil(account, CLAUDE_SESSION, { ...AT, now: '2026-11-17T22:30:00.000Z' })).toBe('2026-11-18T22:00:00.000Z');
   });
 
-  it("holds grok for one hour on the JSON error a saved session ends with, as marestail wrote it for eu-parasol#34's 81-hardener", () => {
+  it('holds grok for one hour on the JSON error a saved session ends with', () => {
     expect(reportedUntil('grok', GROK_SESSION, AT)).toBe('2026-11-17T15:05:00.000Z');
     expect(reportedUntil('grok', 'Error: You’ve reached your free Grok Build usage limit for now.\n', AT)).toBe('2026-11-17T15:05:00.000Z');
   });

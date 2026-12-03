@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { VALUES, absent, emit, perCall, perCallSync } from './timing.mjs';
 
-const tree = process.env.MARESTAIL_PERF_TREE_PATH ?? process.cwd();
+const tree = process.env.DANDELION_PERF_TREE_PATH ?? process.cwd();
 const renderEntry = join(tree, 'src', 'render', 'index.ts');
 const liveEntry = join(tree, 'src', 'app', 'live.ts');
 const NOW = '2026-09-13T10:00:00.000Z';

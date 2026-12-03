@@ -1,6 +1,6 @@
 # 014 — `dandelion route` never picks an account whose session window is used up
 
-After this task, `dandelion route` stops sending the user to a subscription they cannot use right now. Today the evaporation rule (rule 1 from 010) only looks at weekly windows, so an account whose weekly window is about to reset tonight wins even when its session window is 100% used and will not reset for hours. A tool that follows the answer, such as marestail's `--model dandelion/route`, then waits on that account's rate limit for hours while other subscriptions have plenty of room.
+After this task, `dandelion route` stops sending the user to a subscription they cannot use right now. Today the evaporation rule (rule 1 from 010) only looks at weekly windows, so an account whose weekly window is about to reset tonight wins even when its session window is 100% used and will not reset for hours. A caller that follows the answer then waits on that account's rate limit for hours while other subscriptions have plenty of room.
 
 ## The trip
 

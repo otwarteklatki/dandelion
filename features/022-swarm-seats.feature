@@ -193,9 +193,9 @@ Feature: 022 - hand out swarm seats, and launch one seat headless
 
   Scenario: run --headless builds argv from the template and launches in --cwd
     Given the template { "before": ["exec"], "after": ["--yes", "{promptFile}", "{prompt}"], "stdin": true } for codex
-    When the user runs `dandelion run --headless --seat "model-i high codex-animus" --prompt-file p --cwd d`
+    When the user runs `dandelion run --headless --seat "model-i high codex-team" --prompt-file p --cwd d`
     Then codex runs in d as `codex exec --model model-i -c model_reasoning_effort=high --yes <absolute p> <contents of p>`
-    And its stdin is the prompt file, its env has CODEX_HOME set to the animus home and PWD set to d, and its stdout and stderr
+    And its stdin is the prompt file, its env has CODEX_HOME set to the team home and PWD set to d, and its stdout and stderr
       pass through
 
   Scenario: run --headless without --seat launches what plain run would

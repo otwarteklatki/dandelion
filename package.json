@@ -4,6 +4,9 @@
   "bin": {
     "dandelion": "src/main.ts"
   },
+  "engines": {
+    "node": "^22.18.0 || >=23.6.0"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@stryker-mutator/core": "^10.0.0",

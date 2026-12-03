@@ -29,9 +29,9 @@ Feature: 021 - read route lines from routes.json, and route claude as Opus 5.5
       { "route": {
           "claude":      { "standard": "model-a high",         "max": "model-a max" },
           "claude-work": { "standard": "model-b high",         "max": "model-b max" },
-          "claude-animus": { "standard": "model-b high",       "max": "model-b max" },
-          "claude-deepseek": { "standard": "vendor/model-o max", "max": "vendor/model-o max" },
-          "claude-ollama": { "standard": "vendor/model-p max", "max": "vendor/model-p max" },
+          "claude-team": { "standard": "model-b high",       "max": "model-b max" },
+          "claude-vendor-a": { "standard": "vendor/model-o max", "max": "vendor/model-o max" },
+          "claude-vendor-b": { "standard": "vendor/model-p max", "max": "vendor/model-p max" },
           "agy":         { "standard": "model-c high",         "max": "model-c max" },
           "kimi":        { "standard": "model-d",              "max": "model-d max" },
           "grok":        { "standard": "model-e xhigh",        "max": "model-e xhigh" },
@@ -150,28 +150,28 @@ Feature: 021 - read route lines from routes.json, and route claude as Opus 5.5
       | trailing space        | /tmp/r/bad.json   | route.grok.standard set to "model-e xhigh "        | grok         |
       | two spaces            | /tmp/r/bad.json   | route.junie.max set to "model-g  high"             | junie        |
       | tab                   | /tmp/r/bad.json   | route.hermes.standard set to "vendor/model-h<TAB>xhigh" | hermes  |
-      | limit of 0            | /tmp/r/bad.json   | adding route.claude-animus.limit 0                 | limit        |
-      | fractional limit      | /tmp/r/bad.json   | adding route.claude-animus.limit 75.5              | limit        |
-      | limit as a string     | /tmp/r/bad.json   | adding route.claude-animus.limit "75"              | limit        |
+      | limit of 0            | /tmp/r/bad.json   | adding route.claude-team.limit 0                 | limit        |
+      | fractional limit      | /tmp/r/bad.json   | adding route.claude-team.limit 75.5              | limit        |
+      | limit as a string     | /tmp/r/bad.json   | adding route.claude-team.limit "75"              | limit        |
       | a limit on kilo       | /tmp/r/bad.json   | adding route.kilo.limit 75                         | limit        |
 
   Scenario Outline: An account's limit keeps both routes off it once any of its windows reaches the limit
-    Given DANDELION_ROUTES_FILE is F with `"limit": 75` added to route.claude-animus
+    Given DANDELION_ROUTES_FILE is F with `"limit": 75` added to route.claude-team
     When the user runs `node src/main.ts <command>` for <usages>
     Then stdout is exactly "<line>" and the exit code is 0
 
     Examples:
       | command      | usages                                                     | line                    |
-      | route        | claude-animus session 10, weekly 74, agy weekly 80         | model-b high claude-animus |
-      | route        | claude-animus session 10, weekly 75, agy weekly 80         | model-c high agy        |
-      | route        | claude-animus session 75, weekly 10, agy weekly 80         | model-c high agy        |
-      | route        | claude-animus weekly 80 resetting before midnight, agy weekly 80 | model-c high agy  |
-      | route --high | claude-animus 10/10/80, cursor total 50                    | model-h2 cursor         |
-      | route --high | claude-animus 10/75/0, claude 50/50/50                     | model-h1 max claude     |
+      | route        | claude-team session 10, weekly 74, agy weekly 80         | model-b high claude-team |
+      | route        | claude-team session 10, weekly 75, agy weekly 80         | model-c high agy        |
+      | route        | claude-team session 75, weekly 10, agy weekly 80         | model-c high agy        |
+      | route        | claude-team weekly 80 resetting before midnight, agy weekly 80 | model-c high agy  |
+      | route --high | claude-team 10/10/80, cursor total 50                    | model-h2 cursor         |
+      | route --high | claude-team 10/75/0, claude 50/50/50                     | model-h1 max claude     |
 
-  Scenario: The shipped file holds claude-animus at 75%
-    Then "routes.json" at the repo root sets `"limit": 75` on route.claude-animus and no limit on any other provider
-    And `route --why` lists an account at its limit first, as "limited: claude-animus (weekly 76%, limit 75%, back <local time>)"
+  Scenario: The shipped file holds claude-team at 75%
+    Then "routes.json" at the repo root sets `"limit": 75` on route.claude-team and no limit on any other provider
+    And `route --why` lists an account at its limit first, as "limited: claude-team (weekly 76%, limit 75%, back <local time>)"
     And `route --high --why` ends its skipped line with the same "limited: …" list for chain accounts
     And its panel shows `limited · back <local time>` where a tripped panel shows `tripped · back <local time>`
 
