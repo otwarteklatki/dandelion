@@ -30,13 +30,11 @@ export interface RoutesFile {
   read(path: string): string;
 }
 
-const ROUTED_IDS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
+const ROUTED_IDS = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
 const COMMANDS: Record<string, string> = {
   claude: 'claude',
   'claude-work': 'claude',
   'claude-animus': 'claude',
-  'claude-deepseek': 'claude',
-  'claude-ollama': 'claude',
   agy: 'agy',
   kimi: 'kimi',
   grok: 'grok',

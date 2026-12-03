@@ -20,7 +20,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 const NOW = '2026-10-29T10:00:00.000Z';
 const CLOCK = { now: NOW, zone: 'UTC' };
 const ROUTES_FILE = fileURLToPath(new URL('../routes.fixture.json', import.meta.url));
-const IDS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
+const IDS = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
 const TEMPLATE = { before: [], after: ['-p'], stdin: true };
 const PROMPT = { path: '/abs/prompt.md', text: 'do $& the {promptFile} thing', bytes: 28 };
 
@@ -134,7 +134,7 @@ describe('runHeadless', () => {
     snapshotWith({ codex: 10 });
     prompt = join(scratch, 'prompt.md');
     writeFileSync(prompt, 'Create ok.txt');
-    env = { DANDELION_ROUTES_FILE: join(scratch, 'routes.json'), DANDELION_STATE_FILE: join(scratch, 'eligibility.json'), DANDELION_CLAUDE_DEEPSEEK_CONFIG_DIR: '/cfg/deepseek' };
+    env = { DANDELION_ROUTES_FILE: join(scratch, 'routes.json'), DANDELION_STATE_FILE: join(scratch, 'eligibility.json'), DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work' };
   });
 
   afterEach(() => {
@@ -151,8 +151,8 @@ describe('runHeadless', () => {
 
   it('launches the seat as given, without probing, and exits with the child code', async () => {
     const { spawn, spawner } = fakeSpawner(3);
-    expect(await runHeadless(ioWith(missing), env, seatArgs('model-x high claude-deepseek', '--timeout', '60'), CLOCK, spawner)).toEqual({ err: '', code: 3 });
-    expect(spawn).toHaveBeenCalledExactlyOnceWith({ command: 'claude', args: ['--model', 'model-x', '--effort', 'high', '-p'], env: { CLAUDE_CONFIG_DIR: '/cfg/deepseek', PWD: scratch }, cwd: scratch, stdin: prompt, timeoutMs: 60000 });
+    expect(await runHeadless(ioWith(missing), env, seatArgs('model-x high claude-work', '--timeout', '60'), CLOCK, spawner)).toEqual({ err: '', code: 3 });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith({ command: 'claude', args: ['--model', 'model-x', '--effort', 'high', '-p'], env: { CLAUDE_CONFIG_DIR: '/cfg/work', PWD: scratch }, cwd: scratch, stdin: prompt, timeoutMs: 60000 });
     expect(missing).not.toHaveBeenCalled();
   });
 
@@ -198,7 +198,7 @@ describe('runHeadless', () => {
 
     it('keeps the child code when the run did not hit a limit, and writes nothing', async () => {
       expect(await runHeadless(ioWith(missing), env, seatArgs('model-a high claude-work'), CLOCK, fakeSpawner(1, { stdout: `${SPEND}\n` }).spawner)).toEqual({ err: '', code: 1 });
-      expect(await runHeadless(ioWith(missing), env, seatArgs('model-x high claude-deepseek'), CLOCK, fakeSpawner(1, { stdout: `${LIMIT_RESULT}\n` }).spawner)).toEqual({ err: '', code: 1 });
+      expect(await runHeadless(ioWith(missing), env, seatArgs('model-x high kimi'), CLOCK, fakeSpawner(1, { stdout: `${LIMIT_RESULT}\n` }).spawner)).toEqual({ err: '', code: 1 });
       expect(await runHeadless(ioWith(missing), env, seatArgs('model-a high claude'), CLOCK, fakeSpawner(0, { stdout: `${LIMIT_RESULT}\n` }).spawner)).toEqual({ err: '', code: 0 });
       expect(existsSync(blockedFile())).toBe(false);
     });

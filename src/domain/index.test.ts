@@ -40,8 +40,6 @@ const LINES: RouteLines = {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
     'claude-animus': { standard: 'model-a high', max: 'model-a max' },
-    'claude-deepseek': { standard: 'vendor/model-o max', max: 'vendor/model-o max' },
-    'claude-ollama': { standard: 'vendor/model-p max', max: 'vendor/model-p max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d max', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },
@@ -100,8 +98,6 @@ const F: RouteLines = {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-b high', max: 'model-b max' },
     'claude-animus': { standard: 'model-b high', max: 'model-b max' },
-    'claude-deepseek': { standard: 'vendor/model-o max', max: 'vendor/model-o max' },
-    'claude-ollama': { standard: 'vendor/model-p max', max: 'vendor/model-p max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },
@@ -208,7 +204,7 @@ describe('routeLine', () => {
     expect(routeDecision(usages, NOW, MIDNIGHT, ['grok'], {})).toEqual({
       chosen: { rule: 'headroom', id: 'agy', left: 60 },
       rivals: [],
-      skipped: { blocked: [], limited: [], tripped: [{ id: 'claude', label: 'rolling', usedPct: 95 }], ineligible: ['grok'], unavailable: ['claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'kimi', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'] }
+      skipped: { blocked: [], limited: [], tripped: [{ id: 'claude', label: 'rolling', usedPct: 95 }], ineligible: ['grok'], unavailable: ['claude-work', 'claude-animus', 'kimi', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'] }
     });
     expect(routeLine(LINES, usages, NOW, MIDNIGHT, ['grok'])).toBe('model-c high agy');
   });
@@ -369,8 +365,7 @@ describe('routeLine', () => {
   it.each([
     ['claude', 'model-a high', 'model-a max'],
     ['claude-work', 'model-a high', 'model-a max'],
-    ['claude-deepseek', 'vendor/model-o max', 'vendor/model-o max'],
-    ['claude-ollama', 'vendor/model-p max', 'vendor/model-p max'],
+    ['claude-animus', 'model-a high', 'model-a max'],
     ['agy', 'model-c high', 'model-c max'],
     ['kimi', 'model-d max', 'model-d max'],
     ['grok', 'model-e xhigh', 'model-e xhigh'],
@@ -503,10 +498,7 @@ describe('routeLine', () => {
     ['claude-work headroom', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-work: rolling 10 @-, weekly 5 @${IN_72H}; agy: rolling 15 @-, weekly 20 @${IN_72H}`, 'model-b high claude-work'],
     ['claude-animus headroom', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-work: rolling 30 @-, weekly 30 @${IN_72H}; claude-animus: rolling 10 @-, weekly 5 @${IN_72H}`, 'model-b high claude-animus'],
     ['claude-animus session at 90% trips', `claude-animus: rolling 90 @-, weekly 0 @${IN_72H}; agy: rolling 50 @-, weekly 50 @${IN_72H}`, 'model-c high agy'],
-    ['claude-deepseek headroom at 5% used', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-deepseek: weekly 5 @${IN_72H}`, 'vendor/model-o max claude-deepseek'],
-    ['claude-deepseek weekly at 95% does not trip', 'claude-deepseek: weekly 95 @2026-09-20T00:00:00.000Z', 'vendor/model-o max claude-deepseek'],
-    ['claude-ollama headroom', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-ollama: rolling 5 @-, weekly 10 @${IN_72H}`, 'vendor/model-p max claude-ollama'],
-    ['claude-ollama session at 90% trips', `claude-ollama: rolling 90 @-, weekly 0 @${IN_72H}; agy: rolling 50 @-, weekly 50 @${IN_72H}`, 'model-c high agy'],
+    ['claude-work weekly at 95% does not trip', 'claude-work: weekly 95 @2026-09-20T00:00:00.000Z', 'model-b high claude-work'],
     ['agy evaporates, tie', `agy: rolling 0 @-, weekly 90 @${IN_2H}; kimi: rolling 0 @-, weekly 90 @${IN_2H}`, 'model-c max agy'],
     ['one-word kimi line', `kimi: rolling 10 @-, weekly 10 @${IN_72H}; grok: weekly 50 @${IN_72H}`, 'model-d kimi'],
     ['grok', `grok: weekly 50 @${IN_72H}`, 'model-e xhigh grok'],

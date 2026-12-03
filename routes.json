@@ -3,8 +3,6 @@
     "claude":      { "standard": "claude-opus-5-5 high",       "max": "claude-opus-5-5 max" },
     "claude-work": { "standard": "claude-opus-5-5 high",       "max": "claude-opus-5-5 max" },
     "claude-animus": { "standard": "claude-opus-5-5 high",     "max": "claude-opus-5-5 max", "limit": 75 },
-    "claude-deepseek": { "standard": "deepseek/deepseek-v4.1-flash max", "max": "deepseek/deepseek-v4.1-flash max" },
-    "claude-ollama": { "standard": "glm-5.3-flash max", "max": "glm-5.3-flash max", "limit": 60 },
     "agy":         { "standard": "gemini-3.8-flash-high high", "max": "gemini-4-argon-high high" },
     "kimi":        { "standard": "kimi-code/k3.1-pro-highspeed max", "max": "kimi-code/k3.1-pro-highspeed max" },
     "grok":        { "standard": "grok-4.7 xhigh",             "max": "grok-4.7 xhigh" },

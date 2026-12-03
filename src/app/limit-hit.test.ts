@@ -192,7 +192,7 @@ describe('blockedUntil', () => {
     expect(blockedUntil('claude-work', exitOf(stdout, status), AT)).toBeUndefined();
   });
 
-  it.each(['claude-deepseek', 'claude-ollama', 'kimi', 'kilo'])('does not read a limit for %s yet', (account) => {
+  it.each(['kimi', 'kilo'])('does not read a limit for %s yet', (account) => {
     expect(blockedUntil(account, exitOf(`${resultLine(SPEND)}\n`), AT)).toBeUndefined();
   });
 });

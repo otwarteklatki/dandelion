@@ -6,32 +6,11 @@ describe('launchOf', () => {
     expect(launchOf('model-x claude', ['-p'], {}, '/h')).toEqual({ command: 'claude', args: ['--model', 'model-x', '-p'], env: {} });
   });
 
-  it('runs claude-deepseek with the model, effort and config dir', () => {
-    expect(launchOf('deepseek/deepseek-v4.1-flash max claude-deepseek', [], { DANDELION_CLAUDE_DEEPSEEK_CONFIG_DIR: '/cfg/deepseek' }, '/h')).toEqual({
-      command: 'claude',
-      args: ['--model', 'deepseek/deepseek-v4.1-flash', '--effort', 'max'],
-      env: { CLAUDE_CONFIG_DIR: '/cfg/deepseek' }
-    });
-  });
-
-  it('defaults the claude-deepseek config dir when the env var is unset or empty', () => {
-    const launch = { command: 'claude', args: ['--model', 'vendor/model-o', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: '/h/.claude-deepseek' } };
-    expect(launchOf('vendor/model-o max claude-deepseek', [], {}, '/h')).toEqual(launch);
-    expect(launchOf('vendor/model-o max claude-deepseek', [], { DANDELION_CLAUDE_DEEPSEEK_CONFIG_DIR: '' }, '/h')).toEqual(launch);
-  });
-
-  it('runs claude-ollama with the model, effort and config dir, defaulting the dir when unset or empty', () => {
-    const launch = (dir: string) => ({ command: 'claude', args: ['--model', 'glm-5.3-flash', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: dir } });
-    expect(launchOf('glm-5.3-flash max claude-ollama', [], { DANDELION_CLAUDE_OLLAMA_CONFIG_DIR: '/cfg/ollama' }, '/h')).toEqual(launch('/cfg/ollama'));
-    expect(launchOf('glm-5.3-flash max claude-ollama', [], {}, '/h')).toEqual(launch('/h/.claude-ollama'));
-    expect(launchOf('glm-5.3-flash max claude-ollama', [], { DANDELION_CLAUDE_OLLAMA_CONFIG_DIR: '' }, '/h')).toEqual(launch('/h/.claude-ollama'));
-  });
-
-  it('runs claude-animus with the model, effort and config dir, defaulting the dir when unset or empty', () => {
+  it.each([['claude-work', 'DANDELION_CLAUDE_WORK_CONFIG_DIR'], ['claude-animus', 'DANDELION_CLAUDE_ANIMUS_CONFIG_DIR']])('runs %s with the model, effort and config dir, defaulting the dir when unset or empty', (account, variable) => {
     const launch = (dir: string) => ({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: dir } });
-    expect(launchOf('model-a high claude-animus', [], { DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: '/cfg/animus' }, '/h')).toEqual(launch('/cfg/animus'));
-    expect(launchOf('model-a high claude-animus', [], {}, '/h')).toEqual(launch('/h/.claude-animus'));
-    expect(launchOf('model-a high claude-animus', [], { DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: '' }, '/h')).toEqual(launch('/h/.claude-animus'));
+    expect(launchOf(`model-a high ${account}`, [], { [variable]: '/cfg/claude' }, '/h')).toEqual(launch('/cfg/claude'));
+    expect(launchOf(`model-a high ${account}`, [], {}, '/h')).toEqual(launch(`/h/.${account}`));
+    expect(launchOf(`model-a high ${account}`, [], { [variable]: '' }, '/h')).toEqual(launch(`/h/.${account}`));
   });
 
   it.each([['cursor', 'cursor-agent'], ['agy', 'agy'], ['kimi', 'kimi'], ['grok', 'grok'], ['junie', 'junie'], ['hermes', 'hermes']])('runs %s as %s with the model only', (account, command) => {

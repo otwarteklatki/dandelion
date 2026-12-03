@@ -128,7 +128,7 @@ const MIDNIGHT = '2026-10-30T00:00:00.000Z';
 const HOUR_MS = 3600000;
 const COMMANDS = ['claude', 'codex', 'cursor-agent', 'agy', 'kimi', 'grok', 'junie', 'hermes', 'kilo'];
 const TEMPLATE = { before: [], after: ['-p'], stdin: true };
-const ACCOUNTS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
+const ACCOUNTS = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
 const LINES: RouteLines = { ...FIXTURE, lab: { 'model-': 'lab-a', 'vendor/': 'lab-b' }, headless: Object.fromEntries(COMMANDS.map((command) => [command, TEMPLATE])) };
 
 type Window = UsageWindow;
@@ -451,7 +451,7 @@ describe('renderSeats', () => {
     expect(code).toBe(0);
     const lines = out.trimEnd().split('\n');
     expect(lines.slice(0, 3)).toEqual(['model-i high codex', '# skip claude: tripped at 83%, back Thu 13:00', '# skip claude-work: unavailable']);
-    expect(lines.filter((line) => line.startsWith('# skip '))).toHaveLength(13);
+    expect(lines.filter((line) => line.startsWith('# skip '))).toHaveLength(11);
     expect(output([], { why: true }).out.split('\n')[0]).toBe('none');
   });
 
@@ -478,7 +478,7 @@ describe('renderSeats', () => {
     expect(claude.skip).toEqual({ reason: 'tripped', text: 'tripped at 83%, back Thu 13:00', backAt: inHours(3) });
     const grok = object.accounts.find((account: { id: string }) => account.id === 'grok');
     expect(grok.skip).toEqual({ reason: 'unavailable', text: 'unavailable', backAt: null });
-    expect(object.accounts).toHaveLength(14);
+    expect(object.accounts).toHaveLength(12);
   });
 
   it('prints the JSON with an empty seats list and exits 1 when nothing can take a seat', () => {
