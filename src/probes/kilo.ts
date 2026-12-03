@@ -68,9 +68,10 @@ export async function freshKiloBalance(runner: CommandRunner): Promise<number | 
   }
 }
 
-export function kiloProbe(): CliProbe {
+export function kiloProbe(id = 'kilo'): CliProbe {
   return {
-    id: 'kilo',
+    id,
+    command: 'kilo',
     planLabel: 'api balance',
     args: ['profile', '--json'],
     timeoutMs: 20000,

@@ -15,7 +15,8 @@ function mockRunner(result: CommandRunnerResult): CommandRunner {
 
 describe('probeKilo', () => {
   it('runs kilo profile --json with a 20 second timeout', () => {
-    expect(kiloProbe()).toMatchObject({ id: 'kilo', planLabel: 'api balance', args: ['profile', '--json'], timeoutMs: 20000 });
+    expect(kiloProbe()).toMatchObject({ id: 'kilo', command: 'kilo', planLabel: 'api balance', args: ['profile', '--json'], timeoutMs: 20000 });
+    expect(kiloProbe('kilo-team')).toMatchObject({ id: 'kilo-team', command: 'kilo', planLabel: 'api balance' });
   });
 
   it('returns only the dollar balance and no synthetic reference or windows', async () => {

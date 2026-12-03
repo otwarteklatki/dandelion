@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isEntryFile, routesWarning, runApp, runJson, runLine, runLive, runRoute, runRun, runWaybar, realIo, realNotifier, realRunLauncher, realRunSpawner } from './index.ts';
+import { isEntryFile, routesWarning, runAccounts, runApp, runJson, runLine, runLive, runRoute, runRun, runWaybar, realIo, realNotifier, realRunLauncher, realRunSpawner } from './index.ts';
 import type { RunSpawner } from './index.ts';
 import type { CommandRunner, CommandRunnerResult, Fetcher, FileReader, LaunchedProcess, Launcher, ProbeIo, RpcChild, RpcSpawner } from '../probes/index.ts';
 
@@ -215,9 +215,9 @@ describe('claude and agy windows', () => {
     expect(lines.filter((line) => line === RULE)).toHaveLength(12);
     expect(['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'].map((name) => lines.indexOf(name))).toEqual([2, 8, 14, 18, 25, 31, 36, 42, 46, 50, 54, 58]);
     expect(lines[1]).toBe(RULE);
-    expect(panelOf(output, 'claude').at(-1)).toBe('claude · personal · claude');
+    expect(panelOf(output, 'claude').at(-1)).toBe('claude · claude');
     expect(panelOf(output, 'agy').at(-1)).toBe('agy · agy');
-    expect(output).toContain(`${DIM}claude · personal · claude\x1b[0m`);
+    expect(output).toContain(`${DIM}claude · claude\x1b[0m`);
     expect(output).toContain(`${DIM}agy · agy\x1b[0m`);
     expect(panelOf(output, 'kilo')).toEqual(['kilo', 'balance $14.15'.padEnd(72), 'api balance · kilo']);
     expect(lines.every((line) => [...line].length <= 72)).toBe(true);
@@ -230,7 +230,7 @@ describe('claude and agy windows', () => {
       `${'session'.padEnd(35)} ${'░'.repeat(20)}   3% ↻ 8h40m`,
       `${'weekly'.padEnd(35)} ${'█'.repeat(17)}░│░  86% ↻ 12h0m`,
       `${'weekly Fable'.padEnd(35)} ${'█'.repeat(18)}│█ 100% ↻ 12h0m`,
-      'claude · personal · claude'
+      'claude · claude'
     ]);
     const noColor = await runApp(routedRunner(), { NO_COLOR: '1' }, NOW);
     expect(noColor.split('\n')).toContain('weekly                              #################-|-  86% ↻ 12h0m');
@@ -284,7 +284,7 @@ describe('claude and agy windows', () => {
     ['all-models-less', { stdout: 'Current week (Fable): 100% used', stderr: '' }, 'Could not parse usage from output']
   ])('renders a dim unavailable panel for a %s claude', async (_case, result, reason) => {
     const output = await runApp(routedRunner({ claude: result }), {}, NOW);
-    expect(output).toContain(`${DIM}${RULE}\x1b[0m\n${DIM}claude\x1b[0m\n${DIM}${reason}\x1b[0m\n${DIM}claude · personal · claude\x1b[0m`);
+    expect(output).toContain(`${DIM}${RULE}\x1b[0m\n${DIM}claude\x1b[0m\n${DIM}${reason}\x1b[0m\n${DIM}claude · claude\x1b[0m`);
     expect(panelOf(output, 'agy')).toHaveLength(6);
     expect(panelOf(output, 'kilo')[1]).toContain('$14.15');
   });
@@ -340,14 +340,14 @@ describe('claude and agy windows', () => {
     const output = plain(await runApp(ioOf(runner, launcher), {}, NOW));
     expect(output).toContain(
       [
-        'claude\nCommand timed out after 90s\nclaude · personal · claude',
-        'claude-work\nCommand timed out after 90s\nclaude · work · claude-work',
-        'claude-animus\nno animus config — CLAUDE_CONFIG_DIR=~/.claude-animus claude\nclaude · animus · claude-animus',
+        'claude\nCommand timed out after 90s\nclaude · claude',
+        'claude-work\nCommand timed out after 90s\nclaude · claude-work',
+        'claude-animus\nno claude config — CLAUDE_CONFIG_DIR=~/.claude-animus claude\nclaude · claude-animus',
         'agy\nCommand timed out after 60s\nagy · agy',
         'kimi\nkimi web exited without printing a token\nkimi code · kimi',
         'grok\nno grok billing snapshot — run grok once\ngrok · grok',
         'codex\nCommand timed out after 15s\ncodex · codex',
-        'codex-animus\nno animus codex home — CODEX_HOME=~/.codex-animus codex login\ncodex · animus · codex-animus',
+        'codex-animus\nno codex home — CODEX_HOME=~/.codex-animus codex login\ncodex · codex-animus',
         'cursor\nno cursor auth — run cursor-agent login\ncursor · cursor',
         'junie\nno junie quota snapshot — run junie once\njunie · junie',
         'hermes\nno hermes auth — run hermes portal login\nhermes · hermes',
@@ -360,14 +360,14 @@ describe('claude and agy windows', () => {
     const output = await runApp(mockRunner({ stdout: '', stderr: '', failure: 'missing' }), {}, NOW);
     expect(output).toContain(
       [
-        `${DIM}${RULE}\x1b[0m\n${DIM}claude\x1b[0m\n${DIM}claude CLI not found in PATH\x1b[0m\n${DIM}claude · personal · claude\x1b[0m`,
-        `${DIM}${RULE}\x1b[0m\n${DIM}claude-work\x1b[0m\n${DIM}claude CLI not found in PATH\x1b[0m\n${DIM}claude · work · claude-work\x1b[0m`,
-        `${DIM}${RULE}\x1b[0m\n${DIM}claude-animus\x1b[0m\n${DIM}no animus config — CLAUDE_CONFIG_DIR=~/.claude-animus claude\x1b[0m\n${DIM}claude · animus · claude-animus\x1b[0m`,
+        `${DIM}${RULE}\x1b[0m\n${DIM}claude\x1b[0m\n${DIM}claude CLI not found in PATH\x1b[0m\n${DIM}claude · claude\x1b[0m`,
+        `${DIM}${RULE}\x1b[0m\n${DIM}claude-work\x1b[0m\n${DIM}claude CLI not found in PATH\x1b[0m\n${DIM}claude · claude-work\x1b[0m`,
+        `${DIM}${RULE}\x1b[0m\n${DIM}claude-animus\x1b[0m\n${DIM}no claude config — CLAUDE_CONFIG_DIR=~/.claude-animus claude\x1b[0m\n${DIM}claude · claude-animus\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}agy\x1b[0m\n${DIM}agy CLI not found in PATH\x1b[0m\n${DIM}agy · agy\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}kimi\x1b[0m\n${DIM}kimi CLI not found in PATH\x1b[0m\n${DIM}kimi code · kimi\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}grok\x1b[0m\n${DIM}no grok billing snapshot — run grok once\x1b[0m\n${DIM}grok · grok\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}codex\x1b[0m\n${DIM}codex CLI not found in PATH\x1b[0m\n${DIM}codex · codex\x1b[0m`,
-        `${DIM}${RULE}\x1b[0m\n${DIM}codex-animus\x1b[0m\n${DIM}no animus codex home — CODEX_HOME=~/.codex-animus codex login\x1b[0m\n${DIM}codex · animus · codex-animus\x1b[0m`,
+        `${DIM}${RULE}\x1b[0m\n${DIM}codex-animus\x1b[0m\n${DIM}no codex home — CODEX_HOME=~/.codex-animus codex login\x1b[0m\n${DIM}codex · codex-animus\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}cursor\x1b[0m\n${DIM}no cursor auth — run cursor-agent login\x1b[0m\n${DIM}cursor · cursor\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}junie\x1b[0m\n${DIM}no junie quota snapshot — run junie once\x1b[0m\n${DIM}junie · junie\x1b[0m`,
         `${DIM}${RULE}\x1b[0m\n${DIM}hermes\x1b[0m\n${DIM}no hermes auth — run hermes portal login\x1b[0m\n${DIM}hermes · hermes\x1b[0m`,
@@ -383,10 +383,10 @@ describe('claude-work panel', () => {
     'weekly                              ##-----------|------  12% ↻ 2d7h',
     'weekly Fable                        ####---------|------  23% ↻ 2d7h'
   ];
-  const WORK_CAPTION = 'claude · work · claude-work';
-  const PERSONAL_CAPTION = 'claude · personal · claude';
+  const WORK_CAPTION = 'claude · claude-work';
+  const PERSONAL_CAPTION = 'claude · claude';
   const PERSONAL_ROW = 'weekly                              #################-|-  86% ↻ 12h0m';
-  const NO_WORK_CONFIG = 'no work claude config — log in with CLAUDE_CONFIG_DIR=~/.claude-work claude';
+  const NO_WORK_CONFIG = 'no claude config — CLAUDE_CONFIG_DIR=~/.claude-work claude';
   const NAMES = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'kilo'];
   const OTHERS = NAMES.filter((name) => name !== 'claude-work');
 
@@ -413,12 +413,21 @@ describe('claude-work panel', () => {
     expect(lines.every((line) => [...line].length <= 72)).toBe(true);
   });
 
-  it('runs claude once per account, the work one with its config dir', async () => {
-    const { io, configDirs } = recordingIo();
-    await runApp(io, { DANDELION_CLAUDE_WORK_CONFIG_DIR: '/work' }, NOW);
-    expect(configDirs).toEqual(['-']);
-    await runApp({ ...io, reader: { ...io.reader, isDirectory: async (path) => path === '/work' } }, { DANDELION_CLAUDE_WORK_CONFIG_DIR: '/work' }, NOW);
-    expect(configDirs.sort()).toEqual(['-', '-', '/work']);
+  it('runs claude once per account using home from routes.json and ignores legacy env vars', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'dandelion-work-home-'));
+    try {
+      const customRoutes = join(scratch, 'routes.json');
+      const fixture = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+      const accounts = fixture.accounts.map((account: { id: string; home?: string }) => (account.id === 'claude-work' ? { ...account, home: '/work' } : account));
+      writeFileSync(customRoutes, JSON.stringify({ ...fixture, accounts }));
+      const { io, configDirs } = recordingIo();
+      await runApp(io, { DANDELION_ROUTES_FILE: customRoutes, DANDELION_CLAUDE_WORK_CONFIG_DIR: WORK_CONFIG_DIR }, NOW);
+      expect(configDirs).toEqual(['-']);
+      await runApp({ ...io, reader: { ...io.reader, isDirectory: async (path) => path === '/work' } }, { DANDELION_ROUTES_FILE: customRoutes }, NOW);
+      expect(configDirs.sort()).toEqual(['-', '-', '/work']);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it('colours the work gauges calm and its caption dim next to the personal ramp', async () => {
@@ -443,7 +452,7 @@ describe('claude-work panel', () => {
     expect(output).toContain(`${DIM}${RULE}\x1b[0m\n${DIM}claude-work\x1b[0m\n${DIM}${NO_WORK_CONFIG}\x1b[0m\n${DIM}${WORK_CAPTION}\x1b[0m\n`);
     expect(configDirs).toEqual(['-']);
     const noColor = await runApp(recordingIo({}, isDirectory).io, { ...GROK_ENV, ...env, NO_COLOR: '1' }, NOW);
-    expect(noColor.split('\n').filter((line) => [...line].length > 72)).toEqual([NO_WORK_CONFIG]);
+    expect(noColor.split('\n').filter((line) => [...line].length > 72)).toEqual([]);
     for (const name of OTHERS) expect(panelOf(noColor, name)).toEqual(panelOf(happy, name));
   });
 
@@ -481,11 +490,21 @@ describe('claude-work panel', () => {
       const file = join(scratch, 'claude-work-file');
       writeFileSync(file, '');
       expect(await Promise.all([scratch, file, join(scratch, 'no-such-dir')].map((path) => realIo.reader.isDirectory(path)))).toEqual([true, false, false]);
+      const base = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+      const routesWith = (name: string, workHome: string) => {
+        const path = join(scratch, name);
+        const accounts = base.accounts.map((account: { id: string; home?: string }) =>
+          account.id === 'claude-work' ? { ...account, home: workHome } : account.id === 'claude-animus' ? { ...account, home: join(scratch, 'no-animus') } : account
+        );
+        writeFileSync(path, JSON.stringify({ ...base, accounts }));
+        return path;
+      };
       const { io, configDirs } = recordingIo();
       const real = { ...io, reader: realIo.reader };
       const stateFile = join(scratch, 'eligibility.json');
-      expect(panelOf(await runApp(real, { DANDELION_CLAUDE_WORK_CONFIG_DIR: scratch, DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: join(scratch, 'no-animus'), DANDELION_STATE_FILE: stateFile, NO_COLOR: '1', DANDELION_HERMES_AUTH_FILE: join(scratch, 'missing-hermes.json') }, NOW), 'claude-work').slice(1, 4)).toEqual(WORK_ROWS);
-      expect(panelOf(await runApp(real, { DANDELION_CLAUDE_WORK_CONFIG_DIR: file, DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: join(scratch, 'no-animus'), DANDELION_STATE_FILE: stateFile, NO_COLOR: '1', DANDELION_HERMES_AUTH_FILE: join(scratch, 'missing-hermes.json') }, NOW), 'claude-work')[1]).toBe(NO_WORK_CONFIG);
+      const baseEnv = { DANDELION_STATE_FILE: stateFile, NO_COLOR: '1', DANDELION_HERMES_AUTH_FILE: join(scratch, 'missing-hermes.json') };
+      expect(panelOf(await runApp(real, { ...baseEnv, DANDELION_ROUTES_FILE: routesWith('dir.json', scratch) }, NOW), 'claude-work').slice(1, 4)).toEqual(WORK_ROWS);
+      expect(panelOf(await runApp(real, { ...baseEnv, DANDELION_ROUTES_FILE: routesWith('file.json', file) }, NOW), 'claude-work')[1]).toBe(`no claude config — CLAUDE_CONFIG_DIR=${file} claude`);
       expect(configDirs.sort()).toEqual(['-', '-', scratch]);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
@@ -686,7 +705,7 @@ describe('grok panel', () => {
     expect(output).toContain(
       `${DIM}${RULE}\x1b[0m\n${DIM}grok\x1b[0m\n${DIM}${'credits'.padEnd(35)} ${'█'.repeat(15)}${'░'.repeat(5)}  75% ↻ 11h15m\x1b[0m\n${DIM}stale snapshot 2d16h old\x1b[0m\n${DIM}SuperGrok Heavy · grok\x1b[0m\n`
     );
-    expect(output).toContain(`${DIM}claude · personal · claude\x1b[0m`);
+    expect(output).toContain(`${DIM}claude · claude\x1b[0m`);
     expect(output).toContain(`\x1b[31m${'█'.repeat(17)}`);
   });
 
@@ -1273,19 +1292,23 @@ describe('cursor panel', () => {
       return { env, names: () => [...names].sort() };
     }
 
-    const SETTINGS = ['DANDELION_CLAUDE_ANIMUS_CONFIG_DIR', 'DANDELION_CLAUDE_WORK_CONFIG_DIR', 'DANDELION_CODEX_ANIMUS_HOME', 'DANDELION_CURSOR_API_BASE', 'DANDELION_CURSOR_AUTH_FILE', 'DANDELION_GROK_HOME', 'DANDELION_HERMES_AUTH_FILE', 'DANDELION_JUNIE_HOME', 'DANDELION_KIMI_HOME', 'DANDELION_KIMI_PORT', 'DANDELION_ROUTES_FILE', 'DANDELION_STATE_FILE', 'NO_COLOR', 'XDG_STATE_HOME'];
+    const SETTINGS = ['DANDELION_CURSOR_API_BASE', 'DANDELION_CURSOR_AUTH_FILE', 'DANDELION_GROK_HOME', 'DANDELION_HERMES_AUTH_FILE', 'DANDELION_JUNIE_HOME', 'DANDELION_KIMI_HOME', 'DANDELION_KIMI_PORT', 'DANDELION_ROUTES_FILE', 'DANDELION_STATE_FILE', 'NO_COLOR', 'XDG_STATE_HOME'];
 
-    it('applies every setting under its DANDELION_* name', async () => {
+    it('applies every setting under its DANDELION_* name and ignores legacy home env vars on probes', async () => {
       const launch = vi.fn(HAPPY_KIMI.launch);
       const io = { ...routedRunner({ kilo: { stdout: JSON.stringify({ balance: 5 }), stderr: '' } }, { launch }, NO_GROK), fetcher: KIMI_FETCHER };
-      const env = { NO_COLOR: '1', DANDELION_KILO_REFERENCE: '10', DANDELION_KIMI_PORT: 'abc', DANDELION_GROK_HOME: '/empty-grok', DANDELION_CURSOR_AUTH_FILE: '/missing.json', DANDELION_CLAUDE_WORK_CONFIG_DIR: '/no-such-dir' };
+      const env = { NO_COLOR: '1', DANDELION_KILO_REFERENCE: '10', DANDELION_KIMI_PORT: 'abc', DANDELION_GROK_HOME: '/empty-grok', DANDELION_CURSOR_AUTH_FILE: '/missing.json', DANDELION_CLAUDE_WORK_CONFIG_DIR: '/no-such-dir', DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: WORK_CONFIG_DIR, DANDELION_CODEX_ANIMUS_HOME: WORK_CONFIG_DIR };
       const output = await runApp(io, env, NOW);
+      const withoutLegacy = await runApp(io, { NO_COLOR: '1', DANDELION_KILO_REFERENCE: '10', DANDELION_KIMI_PORT: 'abc', DANDELION_GROK_HOME: '/empty-grok', DANDELION_CURSOR_AUTH_FILE: '/missing.json' }, NOW);
+      expect(output).toBe(withoutLegacy);
       expect(panelOf(output, 'kilo')[1]).toBe('balance $5.00'.padEnd(72));
       expect(panelOf(output, 'kimi')[1]).toBe('DANDELION_KIMI_PORT must be an integer from 1 to 65535');
       expect(launch).not.toHaveBeenCalled();
       expect(panelOf(output, 'grok')[1]).toBe('no grok billing snapshot — run grok once');
       expect(panelOf(output, 'cursor')[1]).toBe('no cursor auth — run cursor-agent login');
-      expect(panelOf(output, 'claude-work')[1]).toBe('no work claude config — log in with CLAUDE_CONFIG_DIR=~/.claude-work claude');
+      expect(panelOf(output, 'claude-work')[1]).toContain('session');
+      expect(panelOf(output, 'claude-animus')[1]).toBe('no claude config — CLAUDE_CONFIG_DIR=~/.claude-animus claude');
+      expect(panelOf(output, 'codex-animus')[1]).toBe('no codex home — CODEX_HOME=~/.codex-animus codex login');
       const cursor = cursorIo();
       const post = vi.spyOn(cursor.fetcher, 'post');
       expect(panelOf(await runApp(cursor, { ...CURSOR_ENV, NO_COLOR: '1' }, NOW), 'cursor').slice(1, 4)).toEqual(ROWS);
@@ -2120,13 +2143,19 @@ describe('runJson', () => {
     expect(existsSync(dirname(missing))).toBe(false);
   });
 
-  it('nulls the routes, names the file and warns on stderr with a bad routes file', async () => {
+  it('nulls the routes, names the file, returns empty providers, probes nothing and warns on stderr with a bad routes file', async () => {
     const path = join(scratch, 'bad.json');
     writeFileSync(path, '{"route":');
-    const { snapshot, err } = await snapshotOf({ DANDELION_ROUTES_FILE: path });
+    const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const get = vi.fn(async () => ({ failure: 'network' as const }));
+    const post = vi.fn(async () => ({ failure: 'network' as const }));
+    const io: ProbeIo = { ...routedRunner(), runner: { run }, fetcher: { get, post } };
+    const { out, err } = await runJson(io, { DANDELION_ROUTES_FILE: path, DANDELION_STATE_FILE: join(scratch, 'state.json') }, { now: NOW, zone: 'UTC' });
+    const snapshot = JSON.parse(out);
     expect([snapshot.route, snapshot.routeHigh, snapshot.routesError]).toEqual([null, null, `${path}: is not valid JSON`]);
     expect(err).toBe(`dandelion: routes file ${path}: is not valid JSON\n`);
-    expect(snapshot.providers).toHaveLength(12);
+    expect(snapshot.providers).toEqual([]);
+    expect([run.mock.calls.length, get.mock.calls.length, post.mock.calls.length]).toEqual([0, 0, 0]);
   });
 });
 
@@ -2373,11 +2402,11 @@ describe('route eligibility state file', () => {
         expect(out).toMatch(/ → none\n$/);
       });
 
-      it('says routes file error and warns on stderr with a bad routes file', async () => {
+      it('says routes file error without segments and warns on stderr with a bad routes file', async () => {
         const path = join(scratch, 'bad.json');
         writeFileSync(path, '{"route":');
         const { out, err } = await runLine(routedRunner(), { ...lineEnv(), DANDELION_ROUTES_FILE: path }, lineRequest());
-        expect(out).toMatch(/ → routes file error\n$/);
+        expect(out).toBe('→ routes file error\n');
         expect(err).toBe(`dandelion: routes file ${path}: is not valid JSON\n`);
       });
 
@@ -2703,25 +2732,30 @@ describe('route eligibility state file', () => {
     expect(filesBesidesSnapshot(join(scratch, 'state'))).toEqual(['view.json']);
   });
 
-  it('keeps every panel with a bad routes file and shows routes file error over the unknown key in both boxes', async () => {
+  it('shows no panels, probes nothing, handles keys without crashing and shows routes file error with a bad routes file', async () => {
     const untilSettled = async (dashboard: ReturnType<typeof startDashboard>) => {
       for (let round = 0; round < 50 && dashboard.lastFrame().includes('probing…'); round += 1) await settleProbes();
       return dashboard.lastFrame().split('\n');
     };
-    const good = await settledDashboard(routedRunner(), {}, () => NOW);
-    const goodFrame = await untilSettled(good);
-    await quit(good);
     const fixture = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
     const wrok = join(scratch, 'wrok.json');
     writeFileSync(wrok, JSON.stringify({ ...fixture, route: { ...fixture.route, 'claude-wrok': fixture.route.claude } }));
-    const bad = await settledDashboard(routedRunner(), { DANDELION_ROUTES_FILE: wrok }, () => NOW);
+    const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const get = vi.fn(async () => ({ failure: 'network' as const }));
+    const post = vi.fn(async () => ({ failure: 'network' as const }));
+    const launch = vi.fn(async () => undefined);
+    const badIo: ProbeIo = { ...routedRunner(), runner: { run }, fetcher: { get, post }, launcher: { launch } };
+    const bad = await settledDashboard(badIo, { DANDELION_ROUTES_FILE: wrok }, () => NOW);
     const badFrame = await untilSettled(bad);
     expect(badFrame.slice(3, 5)).toEqual([
       `| routes file error${' '.repeat(15)}|  | routes file error${' '.repeat(15)}|`,
       `| ${'unknown key route.claude-wrok'.padEnd(31)} |  | ${'unknown key route.claude-wrok'.padEnd(31)} |`
     ]);
-    expect([...badFrame.slice(0, 3), ...badFrame.slice(5)]).toEqual([...goodFrame.slice(0, 3), ...goodFrame.slice(5)]);
-    await quit(bad);
+    expect(badFrame.slice(6)).toEqual([]);
+    expect([run.mock.calls.length, get.mock.calls.length, post.mock.calls.length, launch.mock.calls.length]).toEqual([0, 0, 0, 0]);
+    for (const key of ['j', 'k', ' ', 'x', 'h', 'H', 'g', 'R', 'c', 'l', 's']) bad.press(key);
+    bad.press('q');
+    expect(await bad.finished).toBe(0);
   });
 
   it('toggles claude off and on with j and space, writing only the state file, and keeps the choice across restarts', async () => {
@@ -3676,5 +3710,195 @@ describe('a probe that crashes', () => {
       dashboard.press('q');
       await dashboard.finished;
     });
+  });
+});
+
+describe('configured accounts probing, status deduplication, kilo-team and runAccounts', () => {
+  let scratch = '';
+  const HIGH = { fable: 'm', codex: 'm', cursor: 'm', opus: 'm', grok: 'm', agy: 'm' };
+
+  beforeEach(() => {
+    scratch = mkdtempSync(join(tmpdir(), 'dandelion-accounts-'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  function writeRoutes(accounts: { id: string; driver: string; home?: string; limit?: number; swarm?: boolean }[]): string {
+    const path = join(scratch, 'routes.json');
+    const route = Object.fromEntries(accounts.map(({ id }) => [id, { standard: 'm high', max: 'm max' }]));
+    writeFileSync(path, JSON.stringify({ accounts, route, high: HIGH }));
+    return path;
+  }
+
+  it('fetches each status URL at most once per round across multiple custom accounts per driver and skips claude when disabled', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const routesFile = writeRoutes([
+      { id: 'claude-a', driver: 'claude' },
+      { id: 'claude-b', driver: 'claude' },
+      { id: 'codex-a', driver: 'codex' },
+      { id: 'codex-b', driver: 'codex' },
+      { id: 'cursor-a', driver: 'cursor' },
+      { id: 'cursor-b', driver: 'cursor' }
+    ]);
+    const urls: string[] = [];
+    const answers: Record<string, string> = {
+      'http://127.0.0.1:1/claude': JSON.stringify({ status: { indicator: 'major', description: 'Anthropic Outage' } }),
+      'http://127.0.0.1:1/openai': JSON.stringify({ status: { indicator: 'minor', description: 'OpenAI Degraded' } }),
+      'http://127.0.0.1:1/cursor': JSON.stringify({ status: { indicator: 'major', description: 'Cursor Outage' } })
+    };
+    const io: ProbeIo = {
+      ...routedRunner(),
+      fetcher: {
+        get: async (url) => {
+          urls.push(url);
+          return answers[url] === undefined ? { failure: 'network' } : { status: 200, body: answers[url] };
+        },
+        post: async () => ({ failure: 'network' })
+      }
+    };
+    const env = {
+      NO_COLOR: '1',
+      DANDELION_ROUTES_FILE: routesFile,
+      DANDELION_STATE_FILE: join(scratch, 'state.json'),
+      DANDELION_HISTORY_FILE: join(scratch, 'history.json'),
+      DANDELION_CURSOR_AUTH_FILE: join(scratch, 'no-cursor.json'),
+      DANDELION_CLAUDE_STATUS_URL: 'http://127.0.0.1:1/claude',
+      DANDELION_OPENAI_STATUS_URL: 'http://127.0.0.1:1/openai',
+      DANDELION_CURSOR_STATUS_URL: 'http://127.0.0.1:1/cursor'
+    };
+    const dashboard = startDashboard(io, env);
+    await vi.advanceTimersByTimeAsync(50);
+    const lines = dashboard.lastFrame().split('\n');
+    for (const id of ['claude-a', 'claude-b']) expect(lines[lines.indexOf(id) + 1]).toBe('status: Anthropic Outage');
+    for (const id of ['codex-a', 'codex-b']) expect(lines[lines.indexOf(id) + 1]).toBe('status: OpenAI Degraded');
+    for (const id of ['cursor-a', 'cursor-b']) expect(lines[lines.indexOf(id) + 1]).toBe('status: Cursor Outage');
+    expect(urls.filter((url) => url === 'http://127.0.0.1:1/claude')).toHaveLength(1);
+    expect(urls.filter((url) => url === 'http://127.0.0.1:1/openai')).toHaveLength(1);
+    expect(urls.filter((url) => url === 'http://127.0.0.1:1/cursor')).toHaveLength(1);
+    dashboard.press('q');
+    await dashboard.finished;
+
+    const noClaudeUrls: string[] = [];
+    const noClaudeIo: ProbeIo = { ...io, fetcher: { ...io.fetcher, get: async (url) => (noClaudeUrls.push(url), { failure: 'network' }) } };
+    const noClaude = startDashboard(noClaudeIo, { ...env, DANDELION_DISABLE: 'claude-a,claude-b' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(noClaudeUrls).not.toContain('http://127.0.0.1:1/claude');
+    noClaude.press('q');
+    await noClaude.finished;
+  });
+
+  it('displays kilo-team balance and toggles it by driver rules with space', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const routesFile = writeRoutes([{ id: 'kilo-team', driver: 'kilo' }]);
+    const stateFile = join(scratch, 'state.json');
+    const env = { NO_COLOR: '1', DANDELION_ROUTES_FILE: routesFile, DANDELION_STATE_FILE: stateFile, DANDELION_HISTORY_FILE: join(scratch, 'history.json') };
+    const okIo = routedRunner({ kilo: { stdout: JSON.stringify({ balance: 14.15 }), stderr: '' } });
+    expect(panelOf(await runApp(okIo, env, NOW), 'kilo-team')).toEqual(['kilo-team', 'balance $14.15'.padEnd(72), 'api balance · kilo-team']);
+    const dashboard = startDashboard(okIo, env);
+    await vi.advanceTimersByTimeAsync(50);
+    dashboard.press('j');
+    dashboard.press(' ');
+    expect(JSON.parse(readFileSync(stateFile, 'utf8'))).toEqual({ 'kilo-team': false });
+    dashboard.press('q');
+    await dashboard.finished;
+
+    const lowIo = routedRunner({ kilo: { stdout: JSON.stringify({ balance: 10 }), stderr: '' } });
+    const low = startDashboard(lowIo, env);
+    await vi.advanceTimersByTimeAsync(50);
+    low.press('j');
+    low.press(' ');
+    expect(low.lastFrame()).toContain('not routable (balance $10.00; must be above $10.00)');
+    low.press('q');
+    await low.finished;
+  });
+
+  it('runs x fix with expanded CLAUDE_CONFIG_DIR and CODEX_HOME for missing ~/ homes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const routesFile = writeRoutes([
+      { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+      { id: 'codex-team', driver: 'codex', home: '~/.codex-team' }
+    ]);
+    const launched: unknown[] = [];
+    const spy = vi.spyOn(realRunSpawner, 'spawn').mockImplementation(async (launch) => (launched.push(launch), 0));
+    try {
+      const io = { ...routedRunner(), reader: { homeDir: () => '/home/tester', read: async () => undefined, isDirectory: async () => false } };
+      const env = { NO_COLOR: '1', DANDELION_ROUTES_FILE: routesFile, DANDELION_STATE_FILE: join(scratch, 'state.json'), DANDELION_HISTORY_FILE: join(scratch, 'history.json') };
+      const dashboard = startDashboard(io, env);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(dashboard.lastFrame()).toContain('no claude config — CLAUDE_CONFIG_DIR=~/.claude-team claude');
+      expect(dashboard.lastFrame()).toContain('no codex home — CODEX_HOME=~/.codex-team codex login');
+      dashboard.press('j');
+      dashboard.press('x');
+      await vi.advanceTimersByTimeAsync(50);
+      dashboard.press('j');
+      dashboard.press('x');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(launched).toEqual([
+        { command: 'claude', args: [], env: { CLAUDE_CONFIG_DIR: '/home/tester/.claude-team' } },
+        { command: 'codex', args: ['login'], env: { CODEX_HOME: '/home/tester/.codex-team' } }
+      ]);
+      dashboard.press('q');
+      await dashboard.finished;
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('never probes in runRun when routes.json is bad', async () => {
+    const bad = join(scratch, 'bad.json');
+    writeFileSync(bad, '{broken');
+    const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const spawner: RunSpawner = { spawn: vi.fn(async () => 0) };
+    const result = await runRun({ ...routedRunner(), runner: { run } }, { DANDELION_ROUTES_FILE: bad }, { mode: 'headroom', now: NOW, zone: 'UTC' }, [], spawner);
+    expect(result).toEqual({ err: `dandelion: routes file ${bad}: is not valid JSON\n`, code: 2 });
+    expect(run).not.toHaveBeenCalled();
+    expect(spawner.spawn).not.toHaveBeenCalled();
+  });
+
+  it('lists configured accounts via runAccounts ignoring DANDELION_DISABLE and rejecting bad args or files', () => {
+    const routesFile = writeRoutes([
+      { id: 'codex-team', driver: 'codex', home: '~/.codex-team', limit: 25, swarm: false },
+      { id: 'claude', driver: 'claude' }
+    ]);
+    const env = { DANDELION_ROUTES_FILE: routesFile, DANDELION_DISABLE: 'codex-team,nobody' };
+    expect(runAccounts(env, [])).toEqual({ out: 'codex-team codex ~/.codex-team\nclaude claude\n', err: '', code: 0 });
+    const json = runAccounts(env, ['--json']);
+    expect(json).toEqual({
+      out: `${JSON.stringify({ accounts: [{ id: 'codex-team', driver: 'codex', home: '~/.codex-team', limit: 25, swarm: false }, { id: 'claude', driver: 'claude', home: null, limit: null, swarm: true }] })}\n`,
+      err: '',
+      code: 0
+    });
+    expect(runAccounts({ DANDELION_ROUTES_FILE: join(scratch, 'missing.json') }, ['--bogus'])).toEqual({ out: '', err: 'dandelion: accounts: unknown option --bogus\n', code: 2 });
+    expect(runAccounts(env, ['-5'])).toEqual({ out: '', err: 'dandelion: accounts: unknown option -5\n', code: 2 });
+    expect(runAccounts(env, ['--json', 'extra'])).toEqual({ out: '', err: 'dandelion: accounts: unexpected argument extra\n', code: 2 });
+    const bad = join(scratch, 'bad.json');
+    writeFileSync(bad, '{broken');
+    expect(runAccounts({ DANDELION_ROUTES_FILE: bad }, [])).toEqual({ out: '', err: `dandelion: routes file ${bad}: is not valid JSON\n`, code: 2 });
+    expect(runAccounts({ DANDELION_ROUTES_FILE: bad }, ['--json'])).toEqual({ out: '', err: `dandelion: routes file ${bad}: is not valid JSON\n`, code: 2 });
+  });
+
+  it('treats route --max-age snapshot as complete when it holds every enabled configured account', async () => {
+    const routesFile = writeRoutes([
+      { id: 'claude-team', driver: 'claude' },
+      { id: 'codex-team', driver: 'codex' }
+    ]);
+    const stateFile = join(scratch, 'state', 'eligibility.json');
+    mkdirSync(dirname(stateFile), { recursive: true });
+    writeFileSync(join(scratch, 'state', 'snapshot.json'), JSON.stringify([
+      { id: 'claude-team', displayName: 'claude-team', status: 'ok', windows: [{ label: 'weekly', kind: 'weekly', usedPct: 20 }], fetchedAt: NOW }
+    ]));
+    const run = vi.fn(async () => ({ stdout: '', stderr: '', failure: 'missing' as const }));
+    const io: ProbeIo = { ...routedRunner(), runner: { run } };
+    const cached = await runRoute(io, { DANDELION_ROUTES_FILE: routesFile, DANDELION_STATE_FILE: stateFile, DANDELION_DISABLE: 'codex-team' }, { mode: 'headroom', now: NOW, zone: 'UTC', maxAge: 60 });
+    expect(cached).toEqual({ out: 'm high claude-team\n', err: '', code: 0 });
+    expect(run).not.toHaveBeenCalled();
+    await runRoute(io, { DANDELION_ROUTES_FILE: routesFile, DANDELION_STATE_FILE: stateFile }, { mode: 'headroom', now: NOW, zone: 'UTC', maxAge: 60 });
+    expect(run).toHaveBeenCalled();
   });
 });

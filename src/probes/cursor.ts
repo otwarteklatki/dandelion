@@ -109,8 +109,8 @@ async function readCursor(io: CursorIo, env: Env): Promise<{ planLabel: string; 
   return { planLabel: await planLabelOf(plan), windows };
 }
 
-export async function probeCursor(io: CursorIo, env: Env, now: string): Promise<ProviderUsage> {
-  const usage = { id: 'cursor', displayName: 'cursor', fetchedAt: now };
+export async function probeCursor(io: CursorIo, env: Env, now: string, id = 'cursor'): Promise<ProviderUsage> {
+  const usage = { id, displayName: id, fetchedAt: now };
   try {
     return { ...usage, ...(await readCursor(io, env)), status: 'ok' };
   } catch (error) {

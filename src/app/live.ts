@@ -1,5 +1,5 @@
 import type { ProviderProbe } from '../probes/index.ts';
-import { NO_ROUTE, ROUTE_FLASH, currentRouteLines, dueReprobes, passedResets, resetKey, isRoutable, nextLocalMidnight, nextSortOrder, notificationEvents, notifyThresholds, orderPanels, renderLiveFrame, renderRoute, type SortOrder, type ClaudeStatus, type Eligibility, type Fix, type Flash, type Hidden, type History, type LiveSlot, type LiveView, type Notification, type Routes, type Snapshot, type View } from '../render/index.ts';
+import { NO_ROUTE, ROUTE_FLASH, currentRouteLines, driverOf, dueReprobes, passedResets, resetKey, isRoutable, nextLocalMidnight, nextSortOrder, notificationEvents, notifyThresholds, orderPanels, renderLiveFrame, renderRoute, type SortOrder, type ClaudeStatus, type Eligibility, type Fix, type Flash, type Hidden, type History, type LiveSlot, type LiveView, type Notification, type Routes, type Snapshot, type View } from '../render/index.ts';
 
 export interface Screen {
   write(text: string): unknown;
@@ -444,8 +444,12 @@ function toggleKilo(session: Session, index: number, usage: NonNullable<LiveSlot
   else showFlash(session, index, problem);
 }
 
+function isKiloAccount(session: Session, id: string): boolean {
+  return driverOf(session.routes.lines?.accounts, id) === 'kilo';
+}
+
 function toggleSettled(session: Session, index: number, usage: NonNullable<LiveSlot['usage']>): void {
-  if (session.probes[index].id === 'kilo') return toggleKilo(session, index, usage);
+  if (isKiloAccount(session, session.probes[index].id)) return toggleKilo(session, index, usage);
   if (isRoutable(usage)) saveToggle(session, index);
   else showFlash(session, index, NOT_ROUTABLE);
 }
@@ -484,6 +488,7 @@ function toggleShowHidden(session: Session): void {
 }
 
 function openGraph(session: Session): void {
+  if (session.probes.length === 0) return;
   if (session.selected < 0) session.selected = shownIndexes(session)[0] ?? 0;
   session.graphing = true;
   draw(session);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { disableWarning, isEntryFile, processZone, routesWarning, runApp, runJson, runLine, runWaybar, isMaxAge, runLive, runRoute, runHeadless, runHit, runRun, runSeats, realHeadlessSpawner, realIo, realRunLauncher, type Keyboard, type ProbeIo, type RouteMode, type RouteOutput, type Screen } from './app/index.ts';
+import { disableWarning, isEntryFile, processZone, routesWarning, runAccounts, runApp, runJson, runLine, runWaybar, isMaxAge, runLive, runRoute, runHeadless, runHit, runRun, runSeats, realHeadlessSpawner, realIo, realRunLauncher, type Keyboard, type ProbeIo, type RouteMode, type RouteOutput, type Screen } from './app/index.ts';
 
 type Terminal = { isTTY?: boolean };
 
@@ -46,6 +46,10 @@ async function seats(io: ProbeIo, proc: Proc): Promise<void> {
 
 async function hit(io: ProbeIo, proc: Proc): Promise<void> {
   emit(proc, runHit(io, proc.env, proc.argv.slice(3), { now: new Date().toISOString(), zone: processZone() }));
+}
+
+async function accounts(_io: ProbeIo, proc: Proc): Promise<void> {
+  emit(proc, runAccounts(proc.env, proc.argv.slice(3)));
 }
 
 async function json(io: ProbeIo, proc: Proc): Promise<void> {
@@ -120,6 +124,8 @@ const USAGE = [
   '  dandelion seats <N> --json           print the seats and every account as one JSON object',
   '  dandelion hit <account> [--output <file>]',
   '                                       hold back an account that hit its limit, until the reset <file> names or for an hour',
+  '  dandelion accounts                   print the configured accounts, one per line',
+  '  dandelion accounts --json            print the configured accounts as one JSON object',
   '  dandelion --help                     print this usage',
   '',
   'See README.md for keys, environment variables and the other commands.',
@@ -146,7 +152,7 @@ async function unknownOption(_io: ProbeIo, proc: Proc): Promise<void> {
   proc.exit(2);
 }
 
-const SUBCOMMANDS = new Map([['route', route], ['run', run], ['seats', seats], ['hit', hit], ['help', help], ['--help', help], ['-h', help]]);
+const SUBCOMMANDS = new Map([['route', route], ['run', run], ['seats', seats], ['hit', hit], ['accounts', accounts], ['help', help], ['--help', help], ['-h', help]]);
 
 function isUnknownCommand(argv: string[]): boolean {
   return argv.length > 2 && !argv[2].startsWith('-');
@@ -169,7 +175,7 @@ function modeOf(proc: Proc): (io: ProbeIo, proc: Proc) => Promise<void> {
 
 export function runIfMain(metaUrl: string, argv1: string, io: ProbeIo, proc: Proc): Promise<void> {
   if (!isEntryFile(metaUrl, argv1)) return Promise.resolve();
-  proc.stderr.write(disableWarning(io, proc.env));
+  if (proc.argv[2] !== 'accounts') proc.stderr.write(disableWarning(proc.env));
   return (SUBCOMMANDS.get(proc.argv[2]) ?? modeOf(proc))(io, proc);
 }
 

@@ -40,11 +40,14 @@ function readAgyUsage(stdout: string): Reading {
   return { windows: stdout.split('\n').flatMap(parseRow) };
 }
 
-export const agyProbe: CliProbe = {
-  id: 'agy',
-  planLabel: 'agy',
-  args: ['-p', '/usage'],
-  timeoutMs: 60000,
-  reads: 'usage',
-  read: readAgyUsage
-};
+export function agyProbe(id = 'agy'): CliProbe {
+  return {
+    id,
+    command: 'agy',
+    planLabel: 'agy',
+    args: ['-p', '/usage'],
+    timeoutMs: 60000,
+    reads: 'usage',
+    read: readAgyUsage
+  };
+}

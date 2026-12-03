@@ -177,6 +177,7 @@ async function liveUsage(io: GrokIo, env: Env, now: string): Promise<ProviderUsa
   return body === undefined ? undefined : usageOfBody(body, now);
 }
 
-export async function probeGrok(io: GrokIo, env: Env, now: string): Promise<ProviderUsage> {
-  return (await liveUsage(io, env, now)) ?? logUsage(io, env, now);
+export async function probeGrok(io: GrokIo, env: Env, now: string, id = 'grok'): Promise<ProviderUsage> {
+  const usage = (await liveUsage(io, env, now)) ?? (await logUsage(io, env, now));
+  return { ...usage, id, displayName: id };
 }

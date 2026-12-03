@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { ProviderUsage, RouteLines, Routes } from '../domain/index.ts';
-import { renderLine, renderRoute, renderRoutesFault, renderSnapshot, renderWaybar, type RouteRequest } from './route.ts';
+import { renderAccounts, renderLine, renderRoute, renderRoutesFault, renderSnapshot, renderWaybar, type RouteRequest } from './route.ts';
 
 const LINES: RouteLines = {
   accounts: [
@@ -421,5 +421,37 @@ describe('renderWaybar', () => {
 
   it('says routes file error for a bad routes file', () => {
     expect(parsed(CLAUDE, { fault: { path: '/x', problem: 'bad' } }).text).toBe('routes file error');
+  });
+});
+
+describe('renderAccounts', () => {
+  const sample = [
+    { id: 'codex-team', driver: 'codex' as const, home: '~/.codex-team', limit: 25, swarm: false },
+    { id: 'claude', driver: 'claude' as const },
+    { id: 'kilo-team', driver: 'kilo' as const, swarm: true }
+  ];
+
+  it('prints plain lines with home only when set, in file order', () => {
+    expect(renderAccounts(sample, false)).toEqual({
+      out: 'codex-team codex ~/.codex-team\nclaude claude\nkilo-team kilo\n',
+      err: '',
+      code: 0
+    });
+  });
+
+  it('prints one JSON line with exact keys and normalized null/boolean fields', () => {
+    const result = renderAccounts(sample, true);
+    expect(result.err).toBe('');
+    expect(result.code).toBe(0);
+    expect(result.out.endsWith('\n')).toBe(true);
+    expect(result.out.slice(0, -1)).not.toContain('\n');
+    const body = JSON.parse(result.out);
+    expect(Object.keys(body)).toEqual(['accounts']);
+    expect(body.accounts).toStrictEqual([
+      { id: 'codex-team', driver: 'codex', home: '~/.codex-team', limit: 25, swarm: false },
+      { id: 'claude', driver: 'claude', home: null, limit: null, swarm: true },
+      { id: 'kilo-team', driver: 'kilo', home: null, limit: null, swarm: true }
+    ]);
+    for (const entry of body.accounts) expect(Object.keys(entry)).toEqual(['id', 'driver', 'home', 'limit', 'swarm']);
   });
 });

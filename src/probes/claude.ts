@@ -1,22 +1,4 @@
-import type { CliProbe, ReadWindow, Reading } from './cli.ts';
-
-type Account = { id: string; planLabel: string; dirVariable: string; fallback: string; missingReason: string };
-
-const WORK: Account = {
-  id: 'claude-work',
-  planLabel: 'claude · work',
-  dirVariable: 'DANDELION_CLAUDE_WORK_CONFIG_DIR',
-  fallback: '.claude-work',
-  missingReason: 'no work claude config — log in with CLAUDE_CONFIG_DIR=~/.claude-work claude'
-};
-
-const ANIMUS: Account = {
-  id: 'claude-animus',
-  planLabel: 'claude · animus',
-  dirVariable: 'DANDELION_CLAUDE_ANIMUS_CONFIG_DIR',
-  fallback: '.claude-animus',
-  missingReason: 'no animus config — CLAUDE_CONFIG_DIR=~/.claude-animus claude'
-};
+import type { CliProbe, ReadWindow, Reading, RequiredDirectory } from './cli.ts';
 
 const WINDOW_LINE = /^Current (session|week \(([^)]+)\)): (\d+)% used/;
 const RESET_TEXT = /^ · resets (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{1,2})(?::(\d{2}))?(am|pm)(?: \((.+)\))?$/;
@@ -115,31 +97,26 @@ function readClaudeUsage(stdout: string, now: string): Reading {
   return { windows: windows.some((window) => window.label === 'weekly') ? windows : [] };
 }
 
-export const claudeProbe: CliProbe = {
+const BASE_CLAUDE: CliProbe = {
   id: 'claude',
-  planLabel: 'claude · personal',
+  command: 'claude',
+  planLabel: 'claude',
   args: ['-p', '/usage'],
   timeoutMs: 90000,
   reads: 'usage',
   read: readClaudeUsage
 };
 
-function accountProbe(account: Account, env: Record<string, string | undefined>, homeDir: string): CliProbe {
-  const configDir = env[account.dirVariable] || `${homeDir}/${account.fallback}`;
+function claudeDirectory(home: string): RequiredDirectory {
   return {
-    ...claudeProbe,
-    id: account.id,
-    command: claudeProbe.id,
-    planLabel: account.planLabel,
-    env: { CLAUDE_CONFIG_DIR: configDir },
-    requiresDirectory: { path: configDir, missingReason: account.missingReason, missingFix: { command: 'claude', args: [], env: { CLAUDE_CONFIG_DIR: configDir } } }
+    path: home,
+    envVar: 'CLAUDE_CONFIG_DIR',
+    missingReason: `no claude config — CLAUDE_CONFIG_DIR=${home} claude`,
+    missingFix: { command: 'claude', args: [] }
   };
 }
 
-export function claudeWorkProbe(env: Record<string, string | undefined>, homeDir: string): CliProbe {
-  return accountProbe(WORK, env, homeDir);
-}
-
-export function claudeAnimusProbe(env: Record<string, string | undefined>, homeDir: string): CliProbe {
-  return accountProbe(ANIMUS, env, homeDir);
+export function claudeProbe(id = 'claude', home?: string): CliProbe {
+  const base = { ...BASE_CLAUDE, id };
+  return home === undefined ? base : { ...base, requiresDirectory: claudeDirectory(home) };
 }

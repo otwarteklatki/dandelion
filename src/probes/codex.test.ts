@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommandRunnerResult } from './cli.ts';
-import { animusHome, probeCodex, probeCodexAnimus, type CodexIo, type RpcChild } from './codex.ts';
+import { probeCodex, type CodexIo, type RpcChild } from './codex.ts';
 
 const NOW = '2026-09-13T10:00:00Z';
 const CHATGPT: CommandRunnerResult = { stdout: '', stderr: 'Logged in using ChatGPT\n' };
@@ -71,7 +71,8 @@ function ioWith(login: CommandRunnerResult, child: FakeChild = fakeChild(listOf(
         spawns.push([command, args]);
         return child;
       }
-    }
+    },
+    reader: { homeDir: () => '/home/tester', read: async () => undefined, isDirectory: async () => false }
   };
   return { io, runs, spawns, child };
 }
@@ -218,14 +219,14 @@ describe('probeCodex rate limits', () => {
   });
 });
 
-describe('probeCodexAnimus', () => {
-  const ANIMUS = { id: 'codex-animus', displayName: 'codex-animus', planLabel: 'codex · animus', fetchedAt: NOW };
+describe('probeCodex with custom id and home', () => {
+  const TEAM = { id: 'codex-team', displayName: 'codex-team', planLabel: 'codex', fetchedAt: NOW };
 
-  function animusIo(login: CommandRunnerResult, homes: string[]) {
+  function teamIo(login: CommandRunnerResult, homes: string[]) {
     const runs: [string, string[], number, Record<string, string> | undefined][] = [];
     const spawns: [string, string[], Record<string, string> | undefined][] = [];
     const child = fakeChild(listOf(answerLines(HAPPY_LIMITS)));
-    const io = {
+    const io: CodexIo = {
       runner: {
         run: async (command: string, args: string[], timeoutMs: number, env?: Record<string, string>) => {
           runs.push([command, args, timeoutMs, env]);
@@ -243,46 +244,42 @@ describe('probeCodexAnimus', () => {
     return { io, runs, spawns };
   }
 
-  it('is unavailable with a login fix and never runs codex when the animus home is missing', async () => {
-    const { io, runs, spawns } = animusIo(CHATGPT, []);
-    expect(await probeCodexAnimus(io, {}, NOW)).toStrictEqual({
-      ...ANIMUS,
+  it.each([
+    ['~/.codex-team', '/home/tester/.codex-team'],
+    ['/cfg/team', '/cfg/team']
+  ])('is unavailable with a login fix and never runs codex when %s is missing', async (home, expanded) => {
+    const { io, runs, spawns } = teamIo(CHATGPT, []);
+    expect(await probeCodex(io, NOW, 'codex-team', home)).toStrictEqual({
+      ...TEAM,
       windows: [],
       status: 'unavailable',
-      reason: 'no animus codex home — CODEX_HOME=~/.codex-animus codex login',
-      fix: { command: 'codex', args: ['login'], env: { CODEX_HOME: '/home/tester/.codex-animus' } }
+      reason: `no codex home — CODEX_HOME=${home} codex login`,
+      fix: { command: 'codex', args: ['login'], env: { CODEX_HOME: expanded } }
     });
     expect(runs).toEqual([]);
     expect(spawns).toEqual([]);
   });
 
-  it('runs login status and app-server with CODEX_HOME set to the animus home', async () => {
-    const { io, runs, spawns } = animusIo(CHATGPT, ['/cfg/animus']);
-    const usage = await probeCodexAnimus(io, { DANDELION_CODEX_ANIMUS_HOME: '/cfg/animus' }, NOW);
-    expect(runs).toEqual([['codex', ['login', 'status'], 15000, { CODEX_HOME: '/cfg/animus' }]]);
-    expect(spawns).toEqual([['codex', ['app-server'], { CODEX_HOME: '/cfg/animus' }]]);
-    expect(usage).toMatchObject({ ...ANIMUS, status: 'ok' });
+  it('runs login status and app-server with CODEX_HOME set to the expanded home', async () => {
+    const { io, runs, spawns } = teamIo(CHATGPT, ['/cfg/team']);
+    const usage = await probeCodex(io, NOW, 'codex-team', '/cfg/team');
+    expect(runs).toEqual([['codex', ['login', 'status'], 15000, { CODEX_HOME: '/cfg/team' }]]);
+    expect(spawns).toEqual([['codex', ['app-server'], { CODEX_HOME: '/cfg/team' }]]);
+    expect(usage).toMatchObject({ ...TEAM, status: 'ok' });
     expect(usage.windows.map((window) => window.usedPct)).toEqual([42, 86]);
   });
 
-  it('reports an API-key animus login without app-server, under the animus identity', async () => {
-    const { io, spawns } = animusIo({ stdout: '', stderr: `${API_KEY_LINE}\n` }, ['/home/tester/.codex-animus']);
-    expect(await probeCodexAnimus(io, { DANDELION_CODEX_ANIMUS_HOME: '' }, NOW)).toStrictEqual({ ...ANIMUS, windows: [], status: 'ok', note: 'api-key billing · no usage windows' });
+  it('reports an API-key login under the account identity with expanded ~/ home', async () => {
+    const { io, runs, spawns } = teamIo({ stdout: '', stderr: `${API_KEY_LINE}\n` }, ['/home/tester/.codex-team']);
+    expect(await probeCodex(io, NOW, 'codex-team', '~/.codex-team')).toStrictEqual({ ...TEAM, windows: [], status: 'ok', note: 'api-key billing · no usage windows' });
+    expect(runs).toEqual([['codex', ['login', 'status'], 15000, { CODEX_HOME: '/home/tester/.codex-team' }]]);
     expect(spawns).toEqual([]);
   });
 
-  it('leaves the personal probe without an env', async () => {
-    const { io, runs, spawns } = animusIo(CHATGPT, []);
-    await probeCodex(io, NOW);
+  it('leaves an account without home without an env', async () => {
+    const { io, runs, spawns } = teamIo(CHATGPT, []);
+    await probeCodex(io, NOW, 'codex-default');
     expect(runs).toEqual([['codex', ['login', 'status'], 15000, undefined]]);
     expect(spawns).toEqual([['codex', ['app-server'], undefined]]);
-  });
-
-  it.each([
-    [{ DANDELION_CODEX_ANIMUS_HOME: '/x' }, '/x'],
-    [{ DANDELION_CODEX_ANIMUS_HOME: '' }, '/h/.codex-animus'],
-    [{}, '/h/.codex-animus']
-  ])('resolves the animus home from %j', (env, home) => {
-    expect(animusHome(env, '/h')).toBe(home);
   });
 });

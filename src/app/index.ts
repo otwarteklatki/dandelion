@@ -32,6 +32,7 @@ import {
   openHistory,
   openRoutes,
   openUsageSnapshot,
+  renderAccounts,
   renderDashboard,
   renderRoute,
   renderRoutesFault,
@@ -41,8 +42,10 @@ import {
   renderSnapshot,
   openView,
   swarmOf,
+  type AccountConfig,
   type Block,
   type ClaudeStatus,
+  type Driver,
   type Eligibility,
   type Hidden,
   type View,
@@ -251,19 +254,31 @@ function disabledIds(env: Record<string, string | undefined>): string[] {
   return (value ?? '').split(',').map((id) => id.trim()).filter((id) => id !== '');
 }
 
-function enabledProbes(io: ProbeIo, env: Record<string, string | undefined>): ProviderProbe[] {
-  const disabled = new Set(disabledIds(env));
-  return providerProbes(io, env).filter(({ id }) => !disabled.has(id));
+function accountsOf(routes: Routes): AccountConfig[] {
+  return routes.lines?.accounts ?? [];
 }
 
-export function disableWarning(io: ProbeIo, env: Record<string, string | undefined>): string {
-  const known = new Set(providerProbes(io, env).map(({ id }) => id));
-  const unknown = new Set(disabledIds(env).filter((id) => !known.has(id)));
+function enabledAccounts(accounts: readonly AccountConfig[], env: Record<string, string | undefined>): AccountConfig[] {
+  const disabled = new Set(disabledIds(env));
+  return accounts.filter(({ id }) => !disabled.has(id));
+}
+
+function enabledProbes(io: ProbeIo, env: Record<string, string | undefined>, accounts: readonly AccountConfig[]): ProviderProbe[] {
+  return providerProbes(io, env, enabledAccounts(accounts, env));
+}
+
+export function disableWarning(env: Record<string, string | undefined>): string {
+  const requested = disabledIds(env);
+  if (requested.length === 0) return '';
+  const { lines } = routesOf(env);
+  if (lines === undefined) return '';
+  const known = new Set(lines.accounts.map(({ id }) => id));
+  const unknown = new Set(requested.filter((id) => !known.has(id)));
   return [...unknown].map((id) => `dandelion: DANDELION_DISABLE: unknown provider ${id}\n`).join('');
 }
 
-function probeOnce(io: ProbeIo, env: Record<string, string | undefined>, now: string) {
-  return Promise.all(enabledProbes(io, env).map(({ probe }) => probe(now)));
+function probeOnce(io: ProbeIo, env: Record<string, string | undefined>, accounts: readonly AccountConfig[], now: string) {
+  return Promise.all(enabledProbes(io, env, accounts).map(({ probe }) => probe(now)));
 }
 
 function readText(path: string): string {
@@ -330,28 +345,29 @@ export function routesWarning(env: Record<string, string | undefined>): string {
 }
 
 export async function runApp(io: ProbeIo, env: Record<string, string | undefined>, now: string, maxAge?: number): Promise<string> {
-  const usages = await cachedUsages(io, env, { now, maxAge });
+  const routes = routesOf(env);
+  const usages = await cachedUsages(io, env, accountsOf(routes), { now, maxAge });
   const noColor = env['NO_COLOR'] !== undefined;
-  const { lines } = routesOf(env);
-  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(lines), lines?.accounts);
+  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(routes.lines), routes.lines?.accounts);
 }
 
 export type CachedRouteRequest = RouteRequest & { maxAge?: number };
 
-function recentUsages(io: ProbeIo, env: Record<string, string | undefined>, request: { now: string; maxAge?: number }): ProviderUsage[] | undefined {
+function recentUsages(io: ProbeIo, env: Record<string, string | undefined>, accounts: readonly AccountConfig[], request: { now: string; maxAge?: number }): ProviderUsage[] | undefined {
   if (request.maxAge === undefined) return undefined;
-  const ids = enabledProbes(io, env).map(({ id }) => id);
+  const ids = enabledAccounts(accounts, env).map(({ id }) => id);
   return snapshotOf(io, env).fresh(ids, request.now, request.maxAge);
 }
 
-async function cachedUsages(io: ProbeIo, env: Record<string, string | undefined>, request: { now: string; maxAge?: number }): Promise<ProviderUsage[]> {
-  return recentUsages(io, env, request) ?? (await probeOnce(io, env, request.now));
+async function cachedUsages(io: ProbeIo, env: Record<string, string | undefined>, accounts: readonly AccountConfig[], request: { now: string; maxAge?: number }): Promise<ProviderUsage[]> {
+  if (accounts.length === 0) return [];
+  return recentUsages(io, env, accounts, request) ?? (await probeOnce(io, env, accounts, request.now));
 }
 
 export async function runRoute(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest): Promise<RouteOutput> {
   const { lines, fault } = routesOf(env);
   if (fault !== undefined) return renderRoutesFault(fault);
-  const usages = await cachedUsages(io, env, request);
+  const usages = await cachedUsages(io, env, lines.accounts, request);
   const eligibility = eligibilityOf(io, env);
   return renderRoute(lines, usages, eligibility.ineligible(), withBlocks(request, eligibility));
 }
@@ -365,7 +381,7 @@ function seatError(problem: string): RouteOutput {
 async function seatedOutput(io: ProbeIo, env: Record<string, string | undefined>, lines: NonNullable<Routes['lines']>, args: SeatsArgs, clock: Clock): Promise<RouteOutput> {
   const problem = seatsAccountProblem(args, lines.accounts.map(({ id }) => id));
   if (problem !== undefined) return seatError(problem);
-  const usages = await cachedUsages(io, env, { now: clock.now, maxAge: args.maxAge });
+  const usages = await cachedUsages(io, env, lines.accounts, { now: clock.now, maxAge: args.maxAge });
   const eligibility = eligibilityOf(io, env);
   return renderSeats(lines, usages, eligibility.ineligible(), withBlocks({ ...args, ...clock }, eligibility));
 }
@@ -412,11 +428,23 @@ export function runHit(io: ProbeIo, env: Record<string, string | undefined>, arg
   return fault === undefined ? checkedHit(io, env, lines, parsed.args, clock) : renderRoutesFault(fault);
 }
 
+function accountArgProblem(arg: string): string | undefined {
+  if (arg === '--json') return undefined;
+  return arg.startsWith('-') ? `unknown option ${arg}` : `unexpected argument ${arg}`;
+}
+
+export function runAccounts(env: Record<string, string | undefined>, args: string[]): RouteOutput {
+  const problem = args.map(accountArgProblem).find((each) => each !== undefined);
+  if (problem !== undefined) return { out: '', err: `dandelion: accounts: ${problem}\n`, code: 2 };
+  const { lines, fault } = routesOf(env);
+  return fault === undefined ? renderAccounts(lines.accounts, args.includes('--json')) : renderRoutesFault(fault);
+}
+
 type Rendered = (routes: Routes, usages: ProviderUsage[], ineligible: string[], request: SnapshotRequest) => string;
 
 async function runSnapshot(render: Rendered, io: ProbeIo, env: Record<string, string | undefined>, request: SnapshotRequest & { maxAge?: number }): Promise<JsonOutput> {
   const routes = routesOf(env);
-  const usages = await cachedUsages(io, env, request);
+  const usages = await cachedUsages(io, env, accountsOf(routes), request);
   const err = routes.fault === undefined ? '' : renderRoutesFault(routes.fault).err;
   const eligibility = eligibilityOf(io, env);
   return { out: render(routes, usages, eligibility.ineligible(), withBlocks(request, eligibility)), err };
@@ -504,21 +532,22 @@ function launchableKilo(balance: number | undefined): boolean {
   return balance !== undefined && balance > KILO_BALANCE_FLOOR;
 }
 
-async function authorizedRoute(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, routes: Routes, usages: ProviderUsage[]): Promise<RouteOutput> {
-  if (routes.fault !== undefined) return renderRoutesFault(routes.fault);
+async function authorizedRoute(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, lines: NonNullable<Routes['lines']>, usages: ProviderUsage[]): Promise<RouteOutput> {
   const eligibility = eligibilityOf(io, env);
   const ineligible = eligibility.ineligible();
   const blocked = withBlocks(request, eligibility);
-  const routed = renderRoute(routes.lines, usages, ineligible, blocked);
+  const routed = renderRoute(lines, usages, ineligible, blocked);
   if (!isKiloLaunch(request, routed)) return routed;
   const balance = await freshKiloBalance(io.runner);
   if (launchableKilo(balance)) return routed;
-  return renderRoute(routes.lines, usages.filter(({ id }) => id !== 'kilo'), ineligible, blocked);
+  return renderRoute(lines, usages.filter(({ id }) => id !== 'kilo'), ineligible, blocked);
 }
 
 export async function runRun(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, args: string[], spawner: RunSpawner): Promise<RunOutput> {
-  const routed = await authorizedRoute(io, env, request, routesOf(env), await cachedUsages(io, env, request));
-  if (routed.code !== 0) return { err: routed.code === 1 ? 'none\n' : routed.err, code: routed.code };
+  const { lines, fault } = routesOf(env);
+  if (fault !== undefined) return faultOutput(fault);
+  const routed = await authorizedRoute(io, env, request, lines, await cachedUsages(io, env, lines.accounts, request));
+  if (routed.code !== 0) return { err: 'none\n', code: routed.code };
   const launch = launchOf(routed.out.trimEnd(), extraArgs(args), env, io.reader.homeDir());
   const status = await spawner.spawn(launch);
   return status === 'missing' ? missingCommand(launch.command) : { err: '', code: status };
@@ -669,8 +698,8 @@ async function headlessRoute(io: ProbeIo, env: Record<string, string | undefined
   if (plan.seat !== undefined) return { line: plan.seat, usages: [] };
   const request: CachedRouteRequest = { mode: plan.high ? 'high' : 'headroom', ...clock, maxAge: plan.maxAge };
   const refusing = accountsRefusing(plan.prompt, swarmOf(plan.lines).headless);
-  const usages = (await cachedUsages(io, env, request)).filter(({ id }) => !refusing.includes(id));
-  const routed = await authorizedRoute(io, env, request, { lines: plan.lines }, usages);
+  const usages = (await cachedUsages(io, env, plan.lines.accounts, request)).filter(({ id }) => !refusing.includes(id));
+  const routed = await authorizedRoute(io, env, request, plan.lines, usages);
   return routed.code === 0 ? { line: routed.out.trimEnd(), usages } : NOT_ROUTED;
 }
 
@@ -749,21 +778,13 @@ const realCommandTry: CommandTry = (command, args, input) =>
     child.stdin.end(input);
   });
 
-function sharedFetch<T>(fetch: () => Promise<T>): () => Promise<T> {
-  let pending: Promise<T> | undefined;
-  return () => {
-    pending ??= fetch().finally(() => {
-      pending = undefined;
-    });
-    return pending;
-  };
-}
+const DRIVER_STATUS: [Driver, (io: ProbeIo, env: Record<string, string | undefined>) => Promise<ClaudeStatus | undefined>][] = [
+  ['codex', probeOpenAiStatus],
+  ['cursor', probeCursorStatus]
+];
 
-function providerStatusProbes(io: ProbeIo, env: Record<string, string | undefined>): Record<string, () => Promise<ClaudeStatus | undefined>> {
-  const disabled = new Set(disabledIds(env));
-  const openAi = sharedFetch(() => probeOpenAiStatus(io, env));
-  const all = { codex: openAi, 'codex-animus': openAi, cursor: () => probeCursorStatus(io, env) };
-  return Object.fromEntries(Object.entries(all).filter(([id]) => !disabled.has(id)));
+function providerStatusProbes(io: ProbeIo, env: Record<string, string | undefined>, drivers: ReadonlySet<Driver>): Record<string, () => Promise<ClaudeStatus | undefined>> {
+  return Object.fromEntries(DRIVER_STATUS.filter(([driver]) => drivers.has(driver)).map(([driver, probe]) => [driver, () => probe(io, env)]));
 }
 
 export function runLive(
@@ -774,8 +795,11 @@ export function runLive(
   clock?: () => string
 ): Promise<number> {
   registry.closed = false;
+  const routes = routesOf(env);
+  const enabled = enabledAccounts(accountsOf(routes), env);
+  const drivers = new Set(enabled.map(({ driver }) => driver));
   return startLive({
-    probes: enabledProbes(io, env),
+    probes: providerProbes(io, env, enabled),
     env,
     launchOf: (routeLine) => launchOf(routeLine, [], env, io.reader.homeDir()),
     keyboard,
@@ -787,12 +811,12 @@ export function runLive(
     view: viewOf(io, env),
     history: historyOf(io, env),
     snapshot: snapshotOf(io, env),
-    routes: routesOf(env),
+    routes,
     zone: processZone(),
     notifier: realNotifier,
     spawner: realRunSpawner,
-    statusProbe: () => probeClaudeStatus(io, env),
-    providerStatusProbes: providerStatusProbes(io, env),
+    statusProbe: drivers.has('claude') ? () => probeClaudeStatus(io, env) : undefined,
+    providerStatusProbes: providerStatusProbes(io, env, drivers),
     freshKiloBalance: () => freshKiloBalance(io.runner),
     clipboard: openClipboard({ tryCommand: realCommandTry, write: screen.write.bind(screen) }),
     clock
