@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { runSeats } from './index.ts';
-import { parseSeatsArgs } from './seats.ts';
+import { parseSeatsArgs, seatsAccountProblem } from './seats.ts';
 import type { ProbeIo } from '../probes/index.ts';
 
 const NOW = '2026-10-29T10:00:00.000Z';
@@ -60,7 +60,6 @@ describe('parseSeatsArgs', () => {
     [['3', '-x', '--bogus'], 'unknown option -x'],
     [['3', '--held'], '--held needs a value'],
     [['3', '--trip'], '--trip needs a value'],
-    [['3', '--held', 'claude-wrok=1'], 'unknown account claude-wrok'],
     [['3', '--held', 'codex=201'], '--held codex=201: n must be a whole number from 0 to 200'],
     [['3', '--held', 'codex=-1'], '--held codex=-1: n must be a whole number from 0 to 200'],
     [['3', '--held', 'codex'], '--held needs <id>=<n>[,<id>=<n>...], not codex'],
@@ -70,13 +69,27 @@ describe('parseSeatsArgs', () => {
     [['3', '--trip', '91'], '--trip must be a whole percent from 50 to 90, not 91'],
     [['3', '--trip', '49'], '--trip must be a whole percent from 50 to 90, not 49'],
     [['3', '--trip', '80.5'], '--trip must be a whole percent from 50 to 90, not 80.5'],
-    [['3', '--include', 'nobody'], 'unknown account nobody'],
-    [['3', '--exclude', 'codex,nobody'], 'unknown account nobody'],
-    [['3', '--include', ''], 'unknown account '],
     [['0', '--bogus'], 'unknown option --bogus'],
     [['0', '--pack', '--spread'], 'N must be a whole number from 1 to 200, not 0']
   ])('rejects %j: %s', (args, problem) => {
     expect(parseSeatsArgs(args)).toEqual({ problem });
+  });
+
+  it.each<[string[], string]>([
+    [['3', '--held', 'claude-wrok=1'], 'unknown account claude-wrok'],
+    [['3', '--cap', 'nobody=1'], 'unknown account nobody'],
+    [['3', '--include', 'nobody'], 'unknown account nobody'],
+    [['3', '--exclude', 'codex,nobody'], 'unknown account nobody'],
+    [['3', '--include', ''], 'unknown account ']
+  ])('rejects unknown accounts against configured ids for %j: %s', (args, problem) => {
+    const parsed = parseSeatsArgs(args);
+    expect(parsed.args).toBeDefined();
+    expect(seatsAccountProblem(parsed.args as NonNullable<typeof parsed.args>, ['codex', 'claude-team'])).toBe(problem);
+  });
+
+  it('accepts configured custom account ids across --held, --cap, --include and --exclude', () => {
+    const parsed = parseSeatsArgs(['3', '--held', 'claude-team=1', '--cap', 'codex-team=2', '--include', 'cursor-team', '--exclude', 'kilo-team']);
+    expect(seatsAccountProblem(parsed.args as NonNullable<typeof parsed.args>, ['claude-team', 'codex-team', 'cursor-team', 'kilo-team'])).toBeUndefined();
   });
 });
 
@@ -155,6 +168,26 @@ describe('runSeats', () => {
     const io = failingIo();
     const path = join(scratch, 'nope.json');
     expect(await runSeats(io, { ...env, DANDELION_ROUTES_FILE: path }, ['3', '--json'], CLOCK)).toEqual({ out: '', err: `dandelion: routes file ${path}: cannot be read\n`, code: 2 });
+    expect(io.run).not.toHaveBeenCalled();
+  });
+
+  it('validates account options against configured accounts in routes.json without probing on an unknown id', async () => {
+    const base = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+    const team = {
+      ...base,
+      accounts: [...base.accounts, { id: 'claude-team', driver: 'claude' }],
+      route: { ...base.route, 'claude-team': { standard: 'model-a high', max: 'model-a max' } },
+      headless: Object.fromEntries(COMMANDS.map((command) => [command, { before: [], after: ['-p'], stdin: true }]))
+    };
+    const teamFile = join(scratch, 'team-routes.json');
+    writeFileSync(teamFile, JSON.stringify(team));
+    const teamEnv = { ...env, DANDELION_ROUTES_FILE: teamFile };
+    const io = failingIo();
+    const ok = await runSeats(io, teamEnv, ['2', '--held', 'claude-team=1', '--max-age', '600'], CLOCK);
+    expect([0, 1]).toContain(ok.code);
+    expect(ok.err).toBe('');
+    const bad = await runSeats(io, teamEnv, ['2', '--held', 'nobody=1'], CLOCK);
+    expect(bad).toEqual({ out: '', err: 'dandelion: seats: unknown account nobody\n', code: 2 });
     expect(io.run).not.toHaveBeenCalled();
   });
 });

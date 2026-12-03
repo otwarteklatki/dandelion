@@ -1,10 +1,13 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { runHit } from './index.ts';
-import { parseHitArgs } from './hit.ts';
+import { hitAccountProblem, parseHitArgs } from './hit.ts';
 import type { ProbeIo } from '../probes/index.ts';
+
+const ROUTES_FILE = fileURLToPath(new URL('../routes.fixture.json', import.meta.url));
 
 const CLOCK = { now: '2026-11-25T00:10:00.000Z', zone: 'Europe/London' };
 const HOUR_LATER = '2026-11-25T01:10:00.000Z';
@@ -30,15 +33,21 @@ describe('parseHitArgs', () => {
   it.each<[string[], string]>([
     [[], 'missing <account>'],
     [['grok', 'kimi'], 'unexpected argument kimi'],
-    [['groc'], 'unknown account groc'],
-    [[''], 'unknown account '],
-    [['-5'], 'unknown account -5'],
     [['grok', '--output'], '--output needs a value'],
     [['grok', '--bogus'], 'unknown option --bogus'],
     [['grok', '--max-age', '600'], 'unknown option --max-age'],
     [['--json', 'groc'], 'unknown option --json']
   ])('rejects %j: %s', (args, problem) => {
     expect(parseHitArgs(args)).toEqual({ problem });
+  });
+
+  it.each<[string, string]>([
+    ['groc', 'unknown account groc'],
+    ['', 'unknown account '],
+    ['-5', 'unknown account -5']
+  ])('rejects unknown account %j against configured ids', (account, problem) => {
+    expect(hitAccountProblem({ account }, ['grok', 'claude-team'])).toBe(problem);
+    expect(hitAccountProblem({ account: 'claude-team' }, ['grok', 'claude-team'])).toBeUndefined();
   });
 });
 
@@ -54,7 +63,7 @@ describe('runHit', () => {
 
   beforeEach(() => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), 'dandelion-hit-')));
-    env = { DANDELION_STATE_FILE: join(scratch, 'eligibility.json') };
+    env = { DANDELION_STATE_FILE: join(scratch, 'eligibility.json'), DANDELION_ROUTES_FILE: ROUTES_FILE };
   });
 
   afterEach(() => {
@@ -105,8 +114,35 @@ describe('runHit', () => {
     expect(() => readFileSync(blockedFile())).toThrow();
   });
 
+  it('accepts configured custom accounts, rejects unknown ones, and reports syntax errors before reading routes.json', () => {
+    const base = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+    const team = {
+      ...base,
+      accounts: [...base.accounts, { id: 'claude-team', driver: 'claude' }],
+      route: { ...base.route, 'claude-team': { standard: 'model-a high', max: 'model-a max' } }
+    };
+    const teamFile = saved('team-routes.json', JSON.stringify(team));
+    const teamEnv = { ...env, DANDELION_ROUTES_FILE: teamFile };
+    expect(runHit(io, teamEnv, ['nobody'], CLOCK)).toEqual({ out: '', err: 'dandelion: hit: unknown account nobody\n', code: 2 });
+    expect(() => readFileSync(blockedFile())).toThrow();
+    expect(runHit(io, teamEnv, ['claude-team'], CLOCK)).toEqual({ out: `claude-team hit its limit; not routed until ${HOUR_LATER}\n`, err: '', code: 0 });
+    expect(blocks()).toEqual({ 'claude-team': HOUR_LATER });
+    const badFile = saved('bad-routes.json', '{not valid');
+    expect(runHit(io, { ...env, DANDELION_ROUTES_FILE: badFile }, [], CLOCK)).toEqual({ out: '', err: 'dandelion: hit: missing <account>\n', code: 2 });
+  });
+
+  it('exits 2 with the routes file fault and writes nothing when routes.json is not valid JSON', () => {
+    const badFile = saved('bad-routes.json', '{not valid');
+    expect(runHit(io, { ...env, DANDELION_ROUTES_FILE: badFile }, ['claude'], CLOCK)).toEqual({
+      out: '',
+      err: `dandelion: routes file ${badFile}: is not valid JSON\n`,
+      code: 2
+    });
+    expect(() => readFileSync(blockedFile())).toThrow();
+  });
+
   it('exits 1 when the hold cannot be saved', () => {
-    const unwritable = { DANDELION_STATE_FILE: join(saved('plain-file', ''), 'state', 'eligibility.json') };
+    const unwritable = { ...env, DANDELION_STATE_FILE: join(saved('plain-file', ''), 'state', 'eligibility.json') };
     expect(runHit(io, unwritable, ['grok'], CLOCK)).toEqual({ out: '', err: 'dandelion: hit: cannot save the block for grok\n', code: 1 });
   });
 });

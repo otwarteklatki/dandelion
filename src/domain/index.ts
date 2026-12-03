@@ -29,9 +29,10 @@ export {
 } from './ports.ts';
 
 export {
-  ACCOUNT_IDS,
   HIGH_CHAIN,
   NO_ROUTE,
+  accountHold,
+  expandHome,
   highDecision,
   highDecisionLine,
   highRouteLine,
@@ -43,8 +44,10 @@ export {
   routeLine,
   seatsDecision,
   swarmOf,
+  type AccountConfig,
   type ChainSkip,
   type ChainWin,
+  type Driver,
   type HeadlessTemplate,
   type HighDecision,
   type Limits,

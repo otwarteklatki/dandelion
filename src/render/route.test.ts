@@ -3,6 +3,20 @@ import type { ProviderUsage, RouteLines, Routes } from '../domain/index.ts';
 import { renderLine, renderRoute, renderRoutesFault, renderSnapshot, renderWaybar, type RouteRequest } from './route.ts';
 
 const LINES: RouteLines = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+    { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+    { id: 'agy', driver: 'agy' },
+    { id: 'kimi', driver: 'kimi' },
+    { id: 'grok', driver: 'grok' },
+    { id: 'codex', driver: 'codex' },
+    { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+    { id: 'cursor', driver: 'cursor' },
+    { id: 'junie', driver: 'junie' },
+    { id: 'hermes', driver: 'hermes' },
+    { id: 'kilo', driver: 'kilo' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
@@ -99,11 +113,18 @@ describe('renderRoute', () => {
     });
 
     it('uses Kilo only as the dollar-balance fallback and explains the strict floor', () => {
-      const kilo = (amount: number): ProviderUsage => ({ id: 'kilo', displayName: 'kilo', fetchedAt: NOW, status: 'ok', windows: [], balance: { amount, currency: '$' } });
+      const kilo = (amount: number, id = 'kilo'): ProviderUsage => ({ id, displayName: id, fetchedAt: NOW, status: 'ok', windows: [], balance: { amount, currency: '$' } });
       expect(why([kilo(14.15)], [], 'headroom').out).toBe('deepseek/deepseek-v4.1-flash-1017 max kilo\nbalance: kilo $14.15 available; launch requires a fresh balance above $10.00\nunavailable: claude, claude-work, claude-animus, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes\n');
       expect(why([kilo(10)], [], 'headroom').out).toContain('unavailable: claude, claude-work, claude-animus, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance $10.00; requires dollar balance above $10.00)\n');
       expect(why([kilo(14.15), usage('claude', ['weekly', 'weekly', 50, LATER])], [], 'headroom').out).toContain('model-a high claude\nheadroom:');
       expect(why([kilo(14.15)], [], 'high').out).toBe('none\nnone: no chain entry is open\nskipped: rank 1 fable no open account; rank 2 codex no open account; rank 3 cursor no open account; rank 4 opus no open account; rank 5 grok no open account; rank 6 agy no open account\n');
+      const teamLines: RouteLines = {
+        ...LINES,
+        accounts: [...LINES.accounts, { id: 'kilo-team', driver: 'kilo' }],
+        route: { ...LINES.route, 'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' } }
+      };
+      expect(renderRoute(teamLines, [kilo(14.15, 'kilo-team')], [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toContain('balance: kilo-team $14.15 available; launch requires a fresh balance above $10.00\n');
+      expect(renderRoute(teamLines, [kilo(10, 'kilo-team')], [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toContain('kilo-team (balance $10.00; requires dollar balance above $10.00)');
     });
 
     it('lists the skipped accounts when nothing can be routed', () => {
@@ -127,7 +148,7 @@ describe('renderRoute', () => {
     });
 
     it('lists accounts at their limit ahead of tripped ones, with the limit and when they come back', () => {
-      const lines = { ...LINES, route: { ...LINES.route, 'claude-animus': { ...LINES.route['claude-animus'], limit: 75 } } };
+      const lines: RouteLines = { ...LINES, accounts: LINES.accounts.map((account) => (account.id === 'claude-animus' ? { ...account, limit: 75 } : account)) };
       const usages = [usage('claude-animus', ['session', 'rolling', 10], ['weekly', 'weekly', 76, LATER]), usage('claude-work', ['session', 'rolling', 92]), usage('agy', ['weekly', 'weekly', 30, LATER])];
       expect(renderRoute(lines, usages, [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toBe(
         'model-c high agy\nheadroom: agy binding 70% left\nlimited: claude-animus (weekly 76%, limit 75%, back Sat 17:00); tripped: claude-work (session 92%); unavailable: claude, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
@@ -205,7 +226,11 @@ describe('renderRoute', () => {
 });
 
 
-const SNAPSHOT_LINES = {
+const SNAPSHOT_LINES: RouteLines = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'agy', driver: 'agy' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     agy: { standard: 'model-c high', max: 'model-c max' }

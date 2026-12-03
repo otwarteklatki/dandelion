@@ -4,7 +4,6 @@ import {
   highDecisionLine,
   formatResetAt,
   highRouteLine,
-  limitsOf,
   nextLocalMidnight,
   projectFull,
   routeDecision,
@@ -49,8 +48,8 @@ function percent(value: number): string {
   return `${Math.round(value)}%`;
 }
 
-function dollarBalance(usages: ProviderUsage[]): string {
-  const kilo = usages.find(({ id }) => id === 'kilo');
+function dollarBalance(usages: ProviderUsage[], id: string): string {
+  const kilo = usages.find((usage) => usage.id === id);
   const balance = kilo?.status === 'ok' ? kilo.balance : undefined;
   return balance === undefined ? 'unavailable' : `${balance.currency}${balance.amount.toFixed(2)}`;
 }
@@ -63,7 +62,7 @@ function headroomText(chosen: { id: string; left: number }, rivals: RouteDecisio
 
 function choiceText({ chosen, rivals }: RouteDecision, zone: string, usages: ProviderUsage[]): string {
   if (chosen === undefined) return `${NO_ROUTE}: no account can take the work`;
-  if (chosen.rule === 'balance') return `balance: kilo ${dollarBalance(usages)} available; launch requires a fresh balance above $10.00`;
+  if (chosen.rule === 'balance') return `balance: ${chosen.id} ${dollarBalance(usages, chosen.id)} available; launch requires a fresh balance above $10.00`;
   if (chosen.rule === 'evaporation') return `evaporation: ${chosen.id} ${chosen.label} ${percent(chosen.left)} left resets ${clockIn(zone, String(chosen.resetsAt))} before midnight`;
   return headroomText(chosen, rivals);
 }
@@ -89,19 +88,23 @@ function blockedText(blocked: Block[], zone: string): string {
   return entries.length > 0 ? `blocked: ${entries.join(', ')}` : '';
 }
 
-function unavailableEntry(id: string, usages: ProviderUsage[]): string {
-  if (id !== 'kilo') return id;
-  const balance = dollarBalance(usages);
-  return balance === 'unavailable' ? 'kilo (balance unavailable)' : `kilo (balance ${balance}; requires dollar balance above $10.00)`;
+function isKiloAccount(lines: RouteLines, id: string): boolean {
+  return lines.accounts.some((account) => account.id === id && account.driver === 'kilo');
 }
 
-function skippedText({ blocked, limited, tripped, ineligible, unavailable }: Skipped, now: string, zone: string, usages: ProviderUsage[]): string {
+function unavailableEntry(id: string, lines: RouteLines, usages: ProviderUsage[]): string {
+  if (!isKiloAccount(lines, id)) return id;
+  const balance = dollarBalance(usages, id);
+  return balance === 'unavailable' ? `${id} (balance unavailable)` : `${id} (balance ${balance}; requires dollar balance above $10.00)`;
+}
+
+function skippedText({ blocked, limited, tripped, ineligible, unavailable }: Skipped, now: string, zone: string, lines: RouteLines, usages: ProviderUsage[]): string {
   const parts = [
     blockedText(blocked, zone),
     limitedText(limited, now, zone),
     tripped.length > 0 ? `tripped: ${tripped.map((each) => trippedEntry(each, now, zone)).join(', ')}` : '',
     ineligible.length > 0 ? `ineligible: ${ineligible.join(', ')}` : '',
-    unavailable.length > 0 ? `unavailable: ${unavailable.map((id) => unavailableEntry(id, usages)).join(', ')}` : ''
+    unavailable.length > 0 ? `unavailable: ${unavailable.map((id) => unavailableEntry(id, lines, usages)).join(', ')}` : ''
   ];
   return parts.filter((part) => part !== '').join('; ');
 }
@@ -126,13 +129,13 @@ function withExplanation(line: string, explanation: string[]): RouteOutput {
 }
 
 function explainHigh(lines: RouteLines, usages: ProviderUsage[], ineligible: string[], { now, zone, blocked }: RouteRequest): RouteOutput {
-  const decision = highDecision(usages, now, ineligible, limitsOf(lines), blocked);
+  const decision = highDecision(lines.accounts, usages, now, ineligible, blocked);
   return withExplanation(highDecisionLine(lines, decision), [winnerText(decision.winner), skipsText(decision, now, zone)]);
 }
 
 function explainHeadroom(lines: RouteLines, usages: ProviderUsage[], ineligible: string[], { now, zone, blocked }: RouteRequest): RouteOutput {
-  const decision = routeDecision(usages, now, nextLocalMidnight(zone, now), ineligible, limitsOf(lines), blocked);
-  return withExplanation(routeDecisionLine(lines, decision), [choiceText(decision, zone, usages), skippedText(decision.skipped, now, zone, usages)]);
+  const decision = routeDecision(lines.accounts, usages, now, nextLocalMidnight(zone, now), ineligible, blocked);
+  return withExplanation(routeDecisionLine(lines, decision), [choiceText(decision, zone, usages), skippedText(decision.skipped, now, zone, lines, usages)]);
 }
 
 function explained(lines: RouteLines, usages: ProviderUsage[], ineligible: string[], request: RouteRequest): RouteOutput {
