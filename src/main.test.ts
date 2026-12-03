@@ -100,7 +100,8 @@ function runWithFixtureKilo(extraEnv: NodeJS.ProcessEnv) {
     delete env.DANDELION_KIMI_PORT;
     delete env.DANDELION_CURSOR_API_BASE;
     delete env.CLAUDE_CONFIG_DIR;
-    Object.assign(env, { DANDELION_KIMI_HOME: dir, DANDELION_GROK_HOME: dir, DANDELION_CURSOR_AUTH_FILE: join(dir, 'no-cursor-auth.json'), DANDELION_CLAUDE_WORK_CONFIG_DIR: dir, DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: join(dir, 'no-animus'), DANDELION_HERMES_AUTH_FILE: join(dir, 'missing-hermes.json'), DANDELION_ROUTES_FILE: ROUTES_FILE, DANDELION_STATE_FILE: join(dir, 'state', 'eligibility.json') }, extraEnv);
+    mkdirSync(join(dir, '.claude-work'));
+    Object.assign(env, { HOME: dir, DANDELION_KIMI_HOME: dir, DANDELION_GROK_HOME: dir, DANDELION_CURSOR_AUTH_FILE: join(dir, 'no-cursor-auth.json'), DANDELION_HERMES_AUTH_FILE: join(dir, 'missing-hermes.json'), DANDELION_ROUTES_FILE: ROUTES_FILE, DANDELION_STATE_FILE: join(dir, 'state', 'eligibility.json') }, extraEnv);
     return spawnSync(process.execPath, ['src/main.ts'], { env, encoding: 'utf-8' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -190,14 +191,14 @@ describe('main', () => {
     const lines = result.stdout.split('\n');
     expect(lines.indexOf('claude')).toBeLessThan(lines.indexOf('claude-work'));
     expect(lines.indexOf('claude-work')).toBeLessThan(lines.indexOf('agy'));
-    expect(lines).toContain('claude · work · claude-work');
+    expect(lines).toContain('claude · claude-work');
     expect(lines.indexOf('agy')).toBeLessThan(lines.indexOf('kimi'));
     expect(lines.indexOf('kimi')).toBeLessThan(lines.indexOf('grok'));
     expect(lines.indexOf('grok')).toBeLessThan(lines.indexOf('codex'));
     expect(lines.indexOf('codex')).toBeLessThan(lines.indexOf('kilo'));
     expect(lines).toContain('weekly                              #################---  86%');
     expect(lines).toContain(`${'Claude+GPT · 5h'.padEnd(35)} ###############-----  75%`);
-    expect(lines).toContain('claude · personal · claude');
+    expect(lines).toContain('claude · claude');
     expect(lines).toContain('agy · agy');
     expect(result.stdout).toContain('\nkimi\nkimi web exited without printing a token\nkimi code · kimi\n');
     expect(result.stdout).toContain('\ncodex\ncodex is not logged in\ncodex · codex\n');
@@ -714,14 +715,15 @@ describe('main', () => {
     expect(proc.exit).toHaveBeenCalledWith(2);
   });
 
-  it('runIfMain --once prints the dashboard, the routes file fault on stderr and exits 0', async () => {
-    const good = procOf(['node', MAIN, '--once'], false, false);
-    await runIfMain(MAIN_URL, MAIN, profileIo, good.proc);
+  it('runIfMain --once prints only the banner with no panels, probes nothing, suppresses DANDELION_DISABLE warning, prints the routes file fault on stderr and exits 0', async () => {
     const path = join(tmpdir(), 'dandelion-no-such-dir', 'nope.json');
-    const bad = procOf(['node', MAIN, '--once'], false, false, { DANDELION_ROUTES_FILE: path });
-    await runIfMain(MAIN_URL, MAIN, profileIo, bad.proc);
-    expect(withoutCountdowns(bad.output())).toBe(withoutCountdowns(good.output()));
-    expect([good.errors(), bad.errors()]).toEqual(['', `dandelion: routes file ${path}: cannot be read\n`]);
+    const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const bad = procOf(['node', MAIN, '--once'], false, false, { DANDELION_ROUTES_FILE: path, DANDELION_DISABLE: 'nobody', NO_COLOR: '1' });
+    await runIfMain(MAIN_URL, MAIN, { ...profileIo, runner: { run } }, bad.proc);
+    expect(bad.output().trimEnd().split('\n')).toHaveLength(1);
+    expect(bad.output()).toMatch(/^DANDELION +\d{2}:\d{2}:\d{2}\n$/);
+    expect(bad.errors()).toBe(`dandelion: routes file ${path}: cannot be read\n`);
+    expect(run).not.toHaveBeenCalled();
     expect(bad.proc.exit).not.toHaveBeenCalled();
   });
 
@@ -887,7 +889,7 @@ describe('main', () => {
     expect(index.stdout).toMatch(/^100755 /);
     const readme = readFileSync('README.md', 'utf-8');
     expect(readme.startsWith('# Dandelion Dashboard\n\nDandelion is a terminal dashboard')).toBe(true);
-    expect(readme).toContain('All twelve probes run in parallel');
+    expect(readme).toContain('All enabled configured probes run in parallel');
   });
 
   it('prints the same DANDELION dashboard through node src/main.ts and a dandelion symlink', () => {
@@ -934,21 +936,23 @@ describe('main', () => {
 
   it('prints twelve dim unavailable panels in order when no CLI is on PATH, grok and junie homes are empty and cursor auth is missing', () => {
     const grokHome = mkdtempSync(join(tmpdir(), 'dandelion-grok-'));
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: '', DANDELION_KIMI_HOME: grokHome, DANDELION_GROK_HOME: grokHome, DANDELION_JUNIE_HOME: grokHome, DANDELION_CODEX_ANIMUS_HOME: grokHome, DANDELION_CURSOR_AUTH_FILE: join(grokHome, 'missing.json'), DANDELION_HERMES_AUTH_FILE: join(grokHome, 'missing-hermes.json'), DANDELION_CLAUDE_WORK_CONFIG_DIR: grokHome, DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: join(grokHome, 'no-animus'), DANDELION_ROUTES_FILE: ROUTES_FILE, DANDELION_STATE_FILE: join(grokHome, 'state', 'eligibility.json') };
+    mkdirSync(join(grokHome, '.claude-work'));
+    mkdirSync(join(grokHome, '.codex-animus'));
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: grokHome, PATH: '', DANDELION_KIMI_HOME: grokHome, DANDELION_GROK_HOME: grokHome, DANDELION_JUNIE_HOME: grokHome, DANDELION_CURSOR_AUTH_FILE: join(grokHome, 'missing.json'), DANDELION_HERMES_AUTH_FILE: join(grokHome, 'missing-hermes.json'), DANDELION_ROUTES_FILE: ROUTES_FILE, DANDELION_STATE_FILE: join(grokHome, 'state', 'eligibility.json') };
     delete env.NO_COLOR;
     const result = spawnSync(process.execPath, ['src/main.ts', '--once'], { env, encoding: 'utf-8' });
     rmSync(grokHome, { recursive: true, force: true });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('DANDELION');
     const panels = [
-      ['claude', 'claude CLI not found in PATH', 'claude · personal · claude'],
-      ['claude-work', 'claude CLI not found in PATH', 'claude · work · claude-work'],
-      ['claude-animus', 'no animus config — CLAUDE_CONFIG_DIR=~/.claude-animus claude', 'claude · animus · claude-animus'],
+      ['claude', 'claude CLI not found in PATH', 'claude · claude'],
+      ['claude-work', 'claude CLI not found in PATH', 'claude · claude-work'],
+      ['claude-animus', 'no claude config — CLAUDE_CONFIG_DIR=~/.claude-animus claude', 'claude · claude-animus'],
       ['agy', 'agy CLI not found in PATH', 'agy · agy'],
       ['kimi', 'kimi CLI not found in PATH', 'kimi code · kimi'],
       ['grok', 'no grok billing snapshot — run grok once', 'grok · grok'],
       ['codex', 'codex CLI not found in PATH', 'codex · codex'],
-      ['codex-animus', 'codex CLI not found in PATH', 'codex · animus · codex-animus'],
+      ['codex-animus', 'codex CLI not found in PATH', 'codex · codex-animus'],
       ['cursor', 'no cursor auth — run cursor-agent login', 'cursor · cursor'],
       ['junie', 'no junie quota snapshot — run junie once', 'junie · junie'],
       ['hermes', 'no hermes auth — run hermes portal login', 'hermes · hermes'],
@@ -1020,9 +1024,9 @@ describe('main', () => {
   it('README documents junie', () => {
     const readme = readFileSync('README.md', 'utf-8');
     expect(readme).toContain('`codex` and `cursor`, the credits balance for `junie`, the Nous Portal credits for `hermes`, and the API balance for `kilo`');
-    const providers = readme.split('\n').filter((line) => /^- `(claude|claude-work|agy|kimi|grok|codex|cursor|junie|kilo)` /.test(line));
-    expect(providers.map((line) => line.split('`')[1])).toEqual(['claude', 'claude-work', 'agy', 'kimi', 'grok', 'codex', 'cursor', 'junie', 'kilo']);
-    const junie = providers[7];
+    const providers = readme.split('\n').filter((line) => /^- `(claude|agy|kimi|grok|codex|cursor|junie|kilo)` /.test(line));
+    expect(providers.map((line) => line.split('`')[1])).toEqual(['claude', 'agy', 'kimi', 'grok', 'codex', 'cursor', 'junie', 'kilo']);
+    const junie = providers[6];
     expect(junie).toContain('current JetBrains balance');
     expect(junie).toContain('`<junie home>/secure_credentials.json`');
     expect(junie).toContain('without starting an agent or writing credentials');
@@ -1030,7 +1034,7 @@ describe('main', () => {
     expect(junie).toContain('legacy completion snapshots');
     expect(junie).toContain('dim when older than 48h');
     expect(junie).toContain('says to run junie once');
-    expect(readme).toContain('All twelve probes run in parallel');
+    expect(readme).toContain('All enabled configured probes run in parallel');
     expect(readme).not.toContain('All nine probes run in parallel');
     expect(readme).toMatch(/^- `DANDELION_JUNIE_HOME` - .*Defaults to `~\/\.junie`.*never writes to it/m);
     expect(readme).toMatch(/^- `DANDELION_JUNIE_REFERENCE` - .*Defaults to `1000000`.*empty string, there is no reference.*not a positive number uses the default/m);
@@ -1046,9 +1050,9 @@ describe('main', () => {
   it('README documents hermes', () => {
     const readme = readFileSync('README.md', 'utf-8');
     expect(readme).toContain('the credits balance for `junie`, the Nous Portal credits for `hermes`, and the API balance for `kilo`');
-    const providers = readme.split('\n').filter((line) => /^- `(claude|claude-work|agy|kimi|grok|codex|cursor|junie|hermes|kilo)` /.test(line));
-    expect(providers.map((line) => line.split('`')[1])).toEqual(['claude', 'claude-work', 'agy', 'kimi', 'grok', 'codex', 'cursor', 'junie', 'hermes', 'kilo']);
-    const hermes = providers[8];
+    const providers = readme.split('\n').filter((line) => /^- `(claude|agy|kimi|grok|codex|cursor|junie|hermes|kilo)` /.test(line));
+    expect(providers.map((line) => line.split('`')[1])).toEqual(['claude', 'agy', 'kimi', 'grok', 'codex', 'cursor', 'junie', 'hermes', 'kilo']);
+    const hermes = providers[7];
     expect(hermes).toContain('Nous Portal tokens from the hermes auth file without running hermes');
     expect(hermes).toContain('GETs `/api/oauth/account` (15s timeout)');
     expect(hermes).toContain('credits window with a reset countdown');
@@ -1056,7 +1060,7 @@ describe('main', () => {
     expect(hermes).toContain('never prints the tokens');
     expect(hermes).toContain('hermes portal login');
     expect(hermes).toContain('hermes once');
-    expect(readme).toContain('All twelve probes run in parallel');
+    expect(readme).toContain('All enabled configured probes run in parallel');
     expect(readme).not.toContain('All nine probes run in parallel');
     expect(readme).toMatch(/^- `DANDELION_HERMES_AUTH_FILE` - .*Defaults to `~\/\.hermes\/auth\.json`/m);
     expect(readme).toMatch(/^- `DANDELION_HERMES_PORTAL_BASE` - .*Defaults to `https:\/\/portal\.nousresearch\.com`/m);
@@ -1067,16 +1071,32 @@ describe('main', () => {
     expect(route).toContain('`--high` does not use junie, hermes');
   });
 
-  it('README documents the work claude account', () => {
+  it('README documents driver-based probing, captions, x fixes, accounts, --json rule, bad routes.json and env vars', () => {
     const readme = readFileSync('README.md', 'utf-8');
-    const providers = readme.split('\n').filter((line) => /^- `(claude|claude-work|agy)` /.test(line));
-    expect(providers.map((line) => line.split('`')[1])).toEqual(['claude', 'claude-work', 'agy']);
-    expect(providers[0]).toContain('(claude · personal)');
-    expect(providers[1]).toContain('(claude · work)');
-    expect(providers[1]).toContain('same command with `CLAUDE_CONFIG_DIR` set to the work config dir');
-    expect(providers[1]).toContain('Without that dir it is unavailable');
+    const providers = readme.split('## Providers')[1].split('## ')[0];
+    expect(providers).toContain('One probe runs per configured account in `routes.json`, and panels appear in `accounts` order');
+    expect(providers).toContain('plan label `claude` (caption `claude · <id>`)');
+    expect(providers).toContain('`no claude config — CLAUDE_CONFIG_DIR=<home> claude`');
+    expect(providers).toContain('plan label `codex` (caption `codex · <id>`)');
+    expect(providers).toContain('`no codex home — CODEX_HOME=<home> codex login`');
+    expect(providers).not.toMatch(/^- `(claude-work|claude-animus|codex-animus)`/m);
+    expect(readme).not.toContain('claude · personal');
     expect(readme).not.toContain('All seven probes run in parallel');
-    expect(readme).toMatch(/^- `DANDELION_CLAUDE_WORK_CONFIG_DIR` - .*Defaults to `~\/\.claude-work`/m);
+    const commands = readme.split('## Run Commands')[1].split('## ')[0];
+    expect(commands).toContain('`claude · claude · 3m ago`');
+    expect(commands).toContain("`claude` with `CLAUDE_CONFIG_DIR` set to the account's expanded `home`");
+    expect(commands).toContain("`codex login` with `CODEX_HOME` set to the account's expanded `home`");
+    expect(commands).toMatch(/^- `dandelion accounts \[--json\]` .*ignores `DANDELION_DISABLE`.*`<id> <driver>`.*`dandelion: accounts: unknown option <arg>`.*`dandelion: accounts: unexpected argument <arg>`/m);
+    expect(commands).toContain('unless the first argument is `route`, `run`, `seats`, `hit`, `accounts`, `help`, `--help` or `-h`');
+    expect(commands).toContain('`accounts` prints its own accounts JSON instead');
+    const ledger = readme.split('## Env-var Ledger')[1];
+    expect(ledger).toMatch(/^- `DANDELION_CLAUDE_WORK_CONFIG_DIR` - Ignored by probes/m);
+    expect(ledger).toMatch(/^- `DANDELION_CLAUDE_ANIMUS_CONFIG_DIR` - Ignored by probes/m);
+    expect(ledger).toMatch(/^- `DANDELION_CODEX_ANIMUS_HOME` - Ignored by probes/m);
+    expect(ledger).toMatch(/^- `DANDELION_CLAUDE_STATUS_URL` - .*at most once per full round.*every enabled `claude`-driver panel/m);
+    expect(ledger).toMatch(/^- `DANDELION_OPENAI_STATUS_URL` - .*at most once per full round.*every enabled `codex`-driver panel/m);
+    expect(ledger).toMatch(/^- `DANDELION_CURSOR_STATUS_URL` - .*at most once per full round.*every enabled `cursor`-driver panel/m);
+    expect(ledger).toMatch(/^- `DANDELION_DISABLE` - A comma-separated list of configured account ids from `routes\.json`/m);
   });
 
   it('README documents route', () => {
@@ -1169,8 +1189,9 @@ describe('main', () => {
     expect(file).toContain('A line is `<model>` or `<model> <effort>`: one or two words, one space apart.');
     expect(file).toContain('`accounts[2].driver`');
     expect(file).toMatch(/print nothing on stdout, print `dandelion: routes file <path>: <what is wrong>` on stderr and exit 2, even when nothing could be routed\. Exit 1 stays reserved for `none`/);
-    expect(file).toMatch(/`--once` prints its dashboard as usual, the same line on stderr, and exits 0/);
-    expect(file).toMatch(/both route boxes show `routes file error`/);
+    expect(file).toContain('nothing is probed (no CLI starts, no request is made), there are no panels, and no `DANDELION_DISABLE` warning is printed');
+    expect(file).toMatch(/`--once` prints the banner with no panels, the same line on stderr, and exits 0/);
+    expect(file).toMatch(/live dashboard shows no panels, and both route boxes show `routes file error`/);
     expect(readme).toMatch(/^- `DANDELION_ROUTES_FILE` - .*unset or empty\. A relative path is taken from the working directory\.$/m);
     const route = readme.split('## Route')[1].split('## ')[0];
     const tableRows = route.split('\n').filter((line) => /^\| (\d|claude|agy|kimi|grok|codex|cursor|junie|hermes|kilo)/.test(line));
@@ -1391,5 +1412,150 @@ describe('runIfMain run --headless', () => {
     const { proc, output } = procOf(['node', MAIN, '--help'], true, true);
     await runIfMain(MAIN_URL, MAIN, routeIo, proc);
     expect(output().split('\n')).toContain('  dandelion run --headless --prompt-file <path> --cwd <dir>');
+  });
+});
+
+describe('configured accounts CLI and dandelion accounts', () => {
+  const HIGH = { fable: 'm', codex: 'm', cursor: 'm', opus: 'm', grok: 'm', agy: 'm' };
+
+  it('lists accounts and accounts --json in --help', async () => {
+    const { proc, output } = procOf(['node', MAIN, '--help'], true, true);
+    await runIfMain(MAIN_URL, MAIN, routeIo, proc);
+    expect(output()).toMatch(/^ {2}dandelion accounts +\S/m);
+    expect(output()).toMatch(/^ {2}dandelion accounts --json +\S/m);
+  });
+
+  it('probes custom accounts in order with CODEX_HOME on both codex calls and no CLAUDE_CONFIG_DIR for claude', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dandelion-custom-once-'));
+    try {
+      linkNodeAndShell(dir);
+      const codexHome = join(dir, 'codex-team-home');
+      mkdirSync(codexHome);
+      const logFile = join(dir, 'calls.log');
+      const codexScript = [
+        `printf 'codex:%s:%s\\n' "$*" "$CODEX_HOME" >> '${logFile}'`,
+        'if [ "$1" = "login" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+        'echo \'{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300},"secondary":{"usedPercent":34,"windowDurationMins":10080}}}}\''
+      ].join('\n');
+      const claudeScript = [
+        `printf 'claude:%s:%s\\n' "\${CLAUDE_CONFIG_DIR+set}" "\${CLAUDE_CONFIG_DIR-}" >> '${logFile}'`,
+        "printf '%s\\n' 'Current session: 5% used' 'Current week (all models): 20% used'"
+      ].join('\n');
+      writeFixture(dir, 'codex', codexScript);
+      writeFixture(dir, 'claude', claudeScript);
+      const routesFile = join(dir, 'routes.json');
+      writeFileSync(routesFile, JSON.stringify({
+        accounts: [
+          { id: 'codex-team', driver: 'codex', home: codexHome },
+          { id: 'claude', driver: 'claude' }
+        ],
+        route: {
+          'codex-team': { standard: 'm high', max: 'm max' },
+          claude: { standard: 'm high', max: 'm max' }
+        },
+        high: HIGH
+      }));
+      const env = isolatedEnv(dir, { NO_COLOR: '1', DANDELION_ROUTES_FILE: routesFile });
+      delete env.CLAUDE_CONFIG_DIR;
+      delete env.CODEX_HOME;
+      const result = spawnSync(process.execPath, ['src/main.ts', '--once'], { env, encoding: 'utf-8', timeout: 60000 });
+      expect([result.status, result.stderr]).toEqual([0, '']);
+      const lines = result.stdout.split('\n');
+      expect(lines.filter((line) => line === '='.repeat(72))).toHaveLength(2);
+      expect(lines.indexOf('codex-team')).toBeGreaterThan(0);
+      expect(lines.indexOf('codex-team')).toBeLessThan(lines.indexOf('claude'));
+      expect(lines).toContain('codex · codex-team');
+      expect(lines).toContain('claude · claude');
+      const calls = readFileSync(logFile, 'utf8').trim().split('\n');
+      expect(calls).toContain(`codex:login status:${codexHome}`);
+      expect(calls).toContain(`codex:app-server:${codexHome}`);
+      expect(calls).toContain('claude::');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('starts no CLI on invalid routes JSON in --once and suppresses DANDELION_DISABLE warnings', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dandelion-bad-once-'));
+    try {
+      linkNodeAndShell(dir);
+      const logFile = join(dir, 'calls.log');
+      for (const cmd of ['claude', 'codex', 'agy', 'kimi', 'kilo']) writeFixture(dir, cmd, `echo "${cmd}" >> '${logFile}'`);
+      const badFile = join(dir, 'bad.json');
+      writeFileSync(badFile, '{not json');
+      const env = isolatedEnv(dir, { NO_COLOR: '1', DANDELION_ROUTES_FILE: badFile, DANDELION_DISABLE: 'nobody' });
+      const once = spawnSync(process.execPath, ['src/main.ts', '--once'], { env, encoding: 'utf-8', timeout: 60000 });
+      expect(once.status).toBe(0);
+      expect(once.stderr).toBe(`dandelion: routes file ${badFile}: is not valid JSON\n`);
+      expect(once.stdout.trimEnd().split('\n')).toHaveLength(1);
+      expect(() => readFileSync(logFile)).toThrow();
+      const json = spawnSync(process.execPath, ['src/main.ts', '--json'], { env, encoding: 'utf-8', timeout: 60000 });
+      expect(json.status).toBe(0);
+      expect(JSON.parse(json.stdout)).toMatchObject({ providers: [], route: null, routeHigh: null, routesError: `${badFile}: is not valid JSON` });
+      expect(() => readFileSync(logFile)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('dispatches dandelion accounts and dandelion accounts --json without probing, reading state or emitting DANDELION_DISABLE warnings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dandelion-accounts-cli-'));
+    try {
+      const routesFile = join(dir, 'routes.json');
+      writeFileSync(routesFile, JSON.stringify({
+        accounts: [
+          { id: 'codex-team', driver: 'codex', home: '~/.codex-team', limit: 25, swarm: false },
+          { id: 'claude-team', driver: 'claude', home: '/opt/claude' },
+          { id: 'kilo', driver: 'kilo' }
+        ],
+        route: {
+          'codex-team': { standard: 'm high', max: 'm max' },
+          'claude-team': { standard: 'm high', max: 'm max' },
+          kilo: { standard: 'm high', max: 'm max' }
+        },
+        high: HIGH
+      }));
+      const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+      const get = vi.fn(async () => ({ failure: 'network' as const }));
+      const io = { ...routeIo, runner: { run }, fetcher: { ...routeIo.fetcher, get } };
+      const env = { DANDELION_ROUTES_FILE: routesFile, DANDELION_DISABLE: 'codex-team,nobody' };
+
+      const plain = procOf(['node', MAIN, 'accounts'], true, true, env);
+      await runIfMain(MAIN_URL, MAIN, io, plain.proc);
+      expect([plain.output(), plain.errors(), plain.proc.exit.mock.calls]).toEqual([
+        'codex-team codex ~/.codex-team\nclaude-team claude /opt/claude\nkilo kilo\n',
+        '',
+        []
+      ]);
+
+      const json = procOf(['node', MAIN, 'accounts', '--json'], true, true, env);
+      await runIfMain(MAIN_URL, MAIN, io, json.proc);
+      expect([json.errors(), json.proc.exit.mock.calls]).toEqual(['', []]);
+      expect(json.output().slice(0, -1)).not.toContain('\n');
+      const parsed = JSON.parse(json.output());
+      expect(Object.keys(parsed)).toEqual(['accounts']);
+      expect(parsed.accounts).toStrictEqual([
+        { id: 'codex-team', driver: 'codex', home: '~/.codex-team', limit: 25, swarm: false },
+        { id: 'claude-team', driver: 'claude', home: '/opt/claude', limit: null, swarm: true },
+        { id: 'kilo', driver: 'kilo', home: null, limit: null, swarm: true }
+      ]);
+
+      const badOpt = procOf(['node', MAIN, 'accounts', '--nope'], true, true, env);
+      await runIfMain(MAIN_URL, MAIN, io, badOpt.proc);
+      expect([badOpt.output(), badOpt.errors(), badOpt.proc.exit.mock.calls]).toEqual(['', 'dandelion: accounts: unknown option --nope\n', [[2]]]);
+
+      const extra = procOf(['node', MAIN, 'accounts', 'foo'], true, true, env);
+      await runIfMain(MAIN_URL, MAIN, io, extra.proc);
+      expect([extra.output(), extra.errors(), extra.proc.exit.mock.calls]).toEqual(['', 'dandelion: accounts: unexpected argument foo\n', [[2]]]);
+
+      const badFile = join(dir, 'bad.json');
+      writeFileSync(badFile, '{bad');
+      const fault = procOf(['node', MAIN, 'accounts'], true, true, { DANDELION_ROUTES_FILE: badFile, DANDELION_DISABLE: 'nobody' });
+      await runIfMain(MAIN_URL, MAIN, io, fault.proc);
+      expect([fault.output(), fault.errors(), fault.proc.exit.mock.calls]).toEqual(['', `dandelion: routes file ${badFile}: is not valid JSON\n`, [[2]]]);
+      expect([run.mock.calls.length, get.mock.calls.length]).toEqual([0, 0]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

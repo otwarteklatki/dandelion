@@ -1,8 +1,8 @@
-import type { Fetcher, FileReader, ProviderUsage } from '../domain/index.ts';
+import type { AccountConfig, Driver, Fetcher, FileReader, ProviderUsage } from '../domain/index.ts';
 import { agyProbe } from './agy.ts';
-import { claudeAnimusProbe, claudeProbe, claudeWorkProbe } from './claude.ts';
+import { claudeProbe } from './claude.ts';
 import { probeCli, type CliProbe } from './cli.ts';
-import { probeCodex, probeCodexAnimus, type CodexIo } from './codex.ts';
+import { probeCodex, type CodexIo } from './codex.ts';
 import { probeCursor, type CursorIo } from './cursor.ts';
 import { probeGrok, type GrokIo } from './grok.ts';
 import { probeHermes, type HermesIo } from './hermes.ts';
@@ -34,23 +34,22 @@ async function guarded(probe: ProviderProbe, now: string): Promise<ProviderUsage
   }
 }
 
-export function providerProbes(io: ProbeIo, env: Record<string, string | undefined>): ProviderProbe[] {
-  return rawProbes(io, env).map((probe) => ({ id: probe.id, probe: (now) => guarded(probe, now) }));
-}
+type Env = Record<string, string | undefined>;
 
-function rawProbes(io: ProbeIo, env: Record<string, string | undefined>): ProviderProbe[] {
-  return [
-    cliProbe(io, claudeProbe),
-    cliProbe(io, claudeWorkProbe(env, io.reader.homeDir())),
-    cliProbe(io, claudeAnimusProbe(env, io.reader.homeDir())),
-    cliProbe(io, agyProbe),
-    { id: 'kimi', probe: (now) => probeKimi(io, env, now) },
-    { id: 'grok', probe: (now) => probeGrok(io, env, now) },
-    { id: 'codex', probe: (now) => probeCodex(io, now) },
-    { id: 'codex-animus', probe: (now) => probeCodexAnimus(io, env, now) },
-    { id: 'cursor', probe: (now) => probeCursor(io, env, now) },
-    { id: 'junie', probe: (now) => probeJunie(io, env, now) },
-    { id: 'hermes', probe: (now) => probeHermes(io, env, now) },
-    cliProbe(io, kiloProbe())
-  ];
+type ProbeFactory = (io: ProbeIo, env: Env, account: AccountConfig) => ProviderProbe;
+
+const FACTORIES: Record<Driver, ProbeFactory> = {
+  claude: (io, _env, { id, home }) => cliProbe(io, claudeProbe(id, home)),
+  codex: (io, _env, { id, home }) => ({ id, probe: (now) => probeCodex(io, now, id, home) }),
+  agy: (io, _env, { id }) => cliProbe(io, agyProbe(id)),
+  kimi: (io, env, { id }) => ({ id, probe: (now) => probeKimi(io, env, now, id) }),
+  grok: (io, env, { id }) => ({ id, probe: (now) => probeGrok(io, env, now, id) }),
+  cursor: (io, env, { id }) => ({ id, probe: (now) => probeCursor(io, env, now, id) }),
+  junie: (io, env, { id }) => ({ id, probe: (now) => probeJunie(io, env, now, id) }),
+  hermes: (io, env, { id }) => ({ id, probe: (now) => probeHermes(io, env, now, id) }),
+  kilo: (io, _env, { id }) => cliProbe(io, kiloProbe(id))
+};
+
+export function providerProbes(io: ProbeIo, env: Env, accounts: readonly AccountConfig[]): ProviderProbe[] {
+  return accounts.map((account) => FACTORIES[account.driver](io, env, account)).map((probe) => ({ id: probe.id, probe: (now) => guarded(probe, now) }));
 }

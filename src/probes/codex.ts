@@ -1,4 +1,4 @@
-import { fieldOf, isCount, isFilled, isRecord, parseJson, withReset, type FileReader, type ProviderUsage, type UsageWindow, type WindowKind } from '../domain/index.ts';
+import { expandHome, fieldOf, isCount, isFilled, isRecord, parseJson, withReset, type FileReader, type ProviderUsage, type UsageWindow, type WindowKind } from '../domain/index.ts';
 import type { CommandRunner, CommandRunnerResult, RunFailure } from './cli.ts';
 
 export type RpcChild = {
@@ -11,21 +11,14 @@ export interface RpcSpawner {
   spawn(command: string, args: string[], env?: Record<string, string>): RpcChild;
 }
 
-export type CodexIo = { runner: CommandRunner; spawner: RpcSpawner };
-
-type AnimusIo = CodexIo & { reader: FileReader };
+export type CodexIo = { runner: CommandRunner; spawner: RpcSpawner; reader: FileReader };
 
 type Account = { id: string; planLabel: string; env?: Record<string, string> };
 
 type Deadline = { expired: Promise<never>; cancel(): void };
 
 const LOGIN_TIMEOUT_MS = 15000;
-const PERSONAL: Account = { id: 'codex', planLabel: 'codex' };
-const ANIMUS_ID = 'codex-animus';
-const ANIMUS_PLAN = 'codex · animus';
-const ANIMUS_HOME_VAR = 'DANDELION_CODEX_ANIMUS_HOME';
-const ANIMUS_HOME = '.codex-animus';
-const NO_ANIMUS_HOME = 'no animus codex home — CODEX_HOME=~/.codex-animus codex login';
+const PLAN_LABEL = 'codex';
 const ANSWER_TIMEOUT_MS = 30000;
 const ANSWER_ID = 2;
 const API_KEY_LINE = /^Logged in using an API key/m;
@@ -166,19 +159,25 @@ async function probeAccount(io: CodexIo, account: Account, now: string): Promise
   return { ...usage, windows: [], status: 'unavailable', reason: LOGIN_FAILURES[login.failure ?? 'exit'] };
 }
 
-export function probeCodex(io: CodexIo, now: string): Promise<ProviderUsage> {
-  return probeAccount(io, PERSONAL, now);
+function missingHome(id: string, home: string, expanded: string, now: string): ProviderUsage {
+  return {
+    id,
+    displayName: id,
+    planLabel: PLAN_LABEL,
+    fetchedAt: now,
+    windows: [],
+    status: 'unavailable',
+    reason: `no codex home — CODEX_HOME=${home} codex login`,
+    fix: { command: 'codex', args: ['login'], env: { CODEX_HOME: expanded } }
+  };
 }
 
-export function animusHome(env: Record<string, string | undefined>, homeDir: string): string {
-  return env[ANIMUS_HOME_VAR] || `${homeDir}/${ANIMUS_HOME}`;
+async function probeWithHome(io: CodexIo, now: string, id: string, home: string): Promise<ProviderUsage> {
+  const expanded = expandHome(home, io.reader.homeDir());
+  if (!(await io.reader.isDirectory(expanded))) return missingHome(id, home, expanded, now);
+  return probeAccount(io, { id, planLabel: PLAN_LABEL, env: { CODEX_HOME: expanded } }, now);
 }
 
-export async function probeCodexAnimus(io: AnimusIo, env: Record<string, string | undefined>, now: string): Promise<ProviderUsage> {
-  const home = animusHome(env, io.reader.homeDir());
-  const identity = { id: ANIMUS_ID, displayName: ANIMUS_ID, planLabel: ANIMUS_PLAN, fetchedAt: now };
-  if (!(await io.reader.isDirectory(home))) {
-    return { ...identity, windows: [], status: 'unavailable', reason: NO_ANIMUS_HOME, fix: { command: 'codex', args: ['login'], env: { CODEX_HOME: home } } };
-  }
-  return probeAccount(io, { id: ANIMUS_ID, planLabel: ANIMUS_PLAN, env: { CODEX_HOME: home } }, now);
+export function probeCodex(io: CodexIo, now: string, id = 'codex', home?: string): Promise<ProviderUsage> {
+  return home === undefined ? probeAccount(io, { id, planLabel: PLAN_LABEL }, now) : probeWithHome(io, now, id, home);
 }

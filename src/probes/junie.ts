@@ -76,8 +76,8 @@ function staleFix(snapshotAt: string, now: string): { fix?: Fix } {
   return isStale(snapshotAt, now) ? { fix: FIX } : {};
 }
 
-function usageFrom(snapshot: Snapshot | undefined, env: Record<string, string | undefined>, now: string, live: boolean): ProviderUsage {
-  const usage = { id: 'junie', displayName: 'junie', fetchedAt: now };
+function usageFrom(id: string, snapshot: Snapshot | undefined, env: Record<string, string | undefined>, now: string, live: boolean): ProviderUsage {
+  const usage = { id, displayName: id, fetchedAt: now };
   if (snapshot === undefined) return { ...usage, planLabel: 'junie', windows: [], status: 'unavailable', reason: UNAVAILABLE, fix: FIX };
   const windows = creditsWindows(snapshot.balance, referenceOf(env['DANDELION_JUNIE_REFERENCE']), live);
   const planLabel = `${Math.round(snapshot.balance)} credits`;
@@ -85,14 +85,14 @@ function usageFrom(snapshot: Snapshot | undefined, env: Record<string, string | 
   return { ...usage, planLabel, windows, status: 'ok', snapshotAt, ...withNote(windows), ...staleFix(snapshotAt, now) };
 }
 
-export async function probeJunie(io: JunieIo, env: Record<string, string | undefined>, now: string): Promise<ProviderUsage> {
+export async function probeJunie(io: JunieIo, env: Record<string, string | undefined>, now: string, id = 'junie'): Promise<ProviderUsage> {
   const home = junieHome(io.reader, env);
   try {
     const balance = await liveJunieQuota(io, home, env);
     const snapshot = balance === undefined ? await newestSessionSnapshot(io.reader, home) : { balance, endedAtMs: Date.parse(now) };
-    return usageFrom(snapshot, env, now, balance !== undefined);
+    return usageFrom(id, snapshot, env, now, balance !== undefined);
   } catch (error) {
-    return { id: 'junie', displayName: 'junie', planLabel: 'junie', fetchedAt: now, windows: [], status: 'unavailable', reason: unavailableReason(error), fix: FIX };
+    return { id, displayName: id, planLabel: 'junie', fetchedAt: now, windows: [], status: 'unavailable', reason: unavailableReason(error), fix: FIX };
   }
 }
 

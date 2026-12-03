@@ -322,8 +322,8 @@ async function readKimi(io: KimiIo, env: Env, now: string): Promise<UsageWindow[
   return credential === undefined ? readLocal(io, env) : readApi(io, await authFor(io, env, credential, now));
 }
 
-export async function probeKimi(io: KimiIo, env: Env, now: string): Promise<ProviderUsage> {
-  const usage = { id: 'kimi', displayName: 'kimi', planLabel: 'kimi code', fetchedAt: now };
+export async function probeKimi(io: KimiIo, env: Env, now: string, id = 'kimi'): Promise<ProviderUsage> {
+  const usage = { id, displayName: id, planLabel: 'kimi code', fetchedAt: now };
   try {
     return { ...usage, windows: await readKimi(io, env, now), status: 'ok' };
   } catch (error) {

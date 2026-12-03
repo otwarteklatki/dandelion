@@ -126,20 +126,22 @@ describe('terminal renderer', () => {
     expect(renderEmptyGauge(false)).toBe('░░░░░░░░░░░░░░░░░░░░');
   });
 
-  it('strips a legacy reference from a cached Kilo panel', () => {
+  it('strips a legacy reference from a cached Kilo panel by driver', () => {
     const usage: ProviderUsage = {
-      id: 'kilo',
-      displayName: 'kilo',
+      id: 'kilo-team',
+      displayName: 'kilo-team',
       windows: [],
       fetchedAt: 'now',
       status: 'ok',
       balance: { amount: 14.15, currency: '$', reference: 20 }
     };
-    const panel = renderPanelOk(usage, true, NOW, PLAIN);
-    expect(panel).toContain('kilo');
+    const panel = renderPanelOk(usage, true, NOW, { ...PLAIN, driver: 'kilo' });
+    expect(panel).toContain('kilo-team');
     expect(panel).toContain('$14.15');
     expect(panel).toContain('balance $14.15'.padEnd(72));
     expect(panel).not.toContain('%');
+    const nonKilo = renderPanelOk({ ...usage, id: 'kilo', displayName: 'kilo' }, true, NOW, { ...PLAIN, driver: 'claude' });
+    expect(nonKilo).toContain('71%');
   });
 
   it('renders ok panel with no reference', () => {
@@ -1735,6 +1737,49 @@ describe('claude status line in the live frame', () => {
     for (const id of ['claude', 'claude-work', 'claude-animus']) expect(lines[lines.indexOf(id) + 1]).toBe('status: Partial System Outage');
     for (const id of ['agy', 'kimi']) expect(lines[lines.indexOf(id) + 1]).not.toContain('status:');
     expect(lines.filter((line) => line.startsWith('status:'))).toHaveLength(3);
+  });
+
+  it('sits directly under the header of every claude, codex and cursor driver panel regardless of id', () => {
+    const customRoutes: RouteLines = {
+      accounts: [
+        { id: 'c-one', driver: 'claude' },
+        { id: 'c-two', driver: 'claude' },
+        { id: 'x-one', driver: 'codex' },
+        { id: 'x-two', driver: 'codex' },
+        { id: 'u-one', driver: 'cursor' },
+        { id: 'u-two', driver: 'cursor' },
+        { id: 'k-one', driver: 'kimi' }
+      ],
+      route: Object.fromEntries(['c-one', 'c-two', 'x-one', 'x-two', 'u-one', 'u-two', 'k-one'].map((id) => [id, { standard: 'm', max: 'm' }])),
+      high: LINES.high
+    };
+    const slots = customRoutes.accounts.map(({ id }) => ({
+      id,
+      usage: { id, displayName: id, planLabel: 'plan', windows: [{ label: 'weekly' as const, kind: 'weekly' as const, usedPct: 10 }], fetchedAt: NOW, status: 'ok' as const }
+    }));
+    const frame = renderLiveFrame(
+      {
+        slots,
+        spinner: 0,
+        refreshing: false,
+        footer: false,
+        ineligible: [],
+        zone: 'UTC',
+        routes: { lines: customRoutes },
+        rows: 100,
+        status: MAJOR,
+        providerStatus: {
+          codex: { severity: 'warm', description: 'OpenAI Slow' },
+          cursor: { severity: 'hot', description: 'Cursor Down' }
+        }
+      },
+      true,
+      NOW
+    ).split('\n');
+    for (const id of ['c-one', 'c-two']) expect(frame[frame.indexOf(id) + 1]).toBe('status: Partial System Outage');
+    for (const id of ['x-one', 'x-two']) expect(frame[frame.indexOf(id) + 1]).toBe('status: OpenAI Slow');
+    for (const id of ['u-one', 'u-two']) expect(frame[frame.indexOf(id) + 1]).toBe('status: Cursor Down');
+    expect(frame[frame.indexOf('k-one') + 1]).not.toContain('status:');
   });
 
   it('shows nothing without a status', () => {

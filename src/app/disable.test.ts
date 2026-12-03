@@ -67,7 +67,7 @@ describe('DANDELION_DISABLE', () => {
   it.each(['', '  ', ' , ,'])('behaves as today when set to %j', async (value) => {
     const plain = await runJson(recordingIo().io, env, { now: NOW, zone: 'UTC' });
     expect(await runJson(recordingIo().io, { ...env, DANDELION_DISABLE: value }, { now: NOW, zone: 'UTC' })).toEqual(plain);
-    expect(disableWarning(recordingIo().io, { DANDELION_DISABLE: value })).toBe('');
+    expect(disableWarning({ ...env, DANDELION_DISABLE: value })).toBe('');
   });
 
   it.each(['headroom', 'high'] as const)('never touches them for route in %s mode and prints the same line', async (mode) => {
@@ -161,10 +161,23 @@ describe('DANDELION_DISABLE', () => {
 
   describe('disableWarning', () => {
     it('names each unknown id once and ignores the known ones and the whitespace', () => {
-      const { io } = recordingIo();
-      expect(disableWarning(io, { DANDELION_DISABLE: ' kimi , nosuch' })).toBe('dandelion: DANDELION_DISABLE: unknown provider nosuch\n');
-      expect(disableWarning(io, { DANDELION_DISABLE: 'a,b,a' })).toBe('dandelion: DANDELION_DISABLE: unknown provider a\ndandelion: DANDELION_DISABLE: unknown provider b\n');
-      expect(disableWarning(io, {})).toBe('');
+      expect(disableWarning({ ...env, DANDELION_DISABLE: ' kimi , nosuch' })).toBe('dandelion: DANDELION_DISABLE: unknown provider nosuch\n');
+      expect(disableWarning({ ...env, DANDELION_DISABLE: 'a,b,a' })).toBe('dandelion: DANDELION_DISABLE: unknown provider a\ndandelion: DANDELION_DISABLE: unknown provider b\n');
+      expect(disableWarning(env)).toBe('');
+    });
+
+    it('uses configured account ids and prints nothing when routes.json is bad', () => {
+      const custom = join(scratch, 'custom.json');
+      writeFileSync(custom, JSON.stringify({
+        accounts: [{ id: 'claude-team', driver: 'claude' }],
+        route: { 'claude-team': { standard: 'm high', max: 'm max' } },
+        high: { fable: 'm', codex: 'm', cursor: 'm', opus: 'm', grok: 'm', agy: 'm' }
+      }));
+      expect(disableWarning({ DANDELION_ROUTES_FILE: custom, DANDELION_DISABLE: 'claude-team' })).toBe('');
+      expect(disableWarning({ DANDELION_ROUTES_FILE: custom, DANDELION_DISABLE: 'nobody' })).toBe('dandelion: DANDELION_DISABLE: unknown provider nobody\n');
+      const broken = join(scratch, 'broken.json');
+      writeFileSync(broken, '{nope');
+      expect(disableWarning({ DANDELION_ROUTES_FILE: broken, DANDELION_DISABLE: 'nobody' })).toBe('');
     });
 
     it('disables the known ids and leaves route unaffected by the unknown one', async () => {

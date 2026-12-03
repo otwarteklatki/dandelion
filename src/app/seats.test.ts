@@ -181,6 +181,9 @@ describe('runSeats', () => {
     };
     const teamFile = join(scratch, 'team-routes.json');
     writeFileSync(teamFile, JSON.stringify(team));
+    const snapshotPath = join(scratch, 'snapshot.json');
+    const existing = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+    writeFileSync(snapshotPath, JSON.stringify([...existing, { id: 'claude-team', displayName: 'claude-team', status: 'ok', windows: [{ label: 'weekly', kind: 'weekly', usedPct: 20 }], fetchedAt: CLOCK.now }]));
     const teamEnv = { ...env, DANDELION_ROUTES_FILE: teamFile };
     const io = failingIo();
     const ok = await runSeats(io, teamEnv, ['2', '--held', 'claude-team=1', '--max-age', '600'], CLOCK);
