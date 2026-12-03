@@ -19,6 +19,8 @@ Feature: 021 - read route lines from routes.json, and route claude as Opus 5.5
     the start of `<what is wrong>`, cut to the box's 31 text cells. For the `claude-wrok` case below that row shows `claude-wrok`.
   - `features/010`–`020` are frozen for every role, so they keep the strings true when they ran, like `tasks/001`–`020`, until a
     human unfreezes them. QA owns `qa/**` and moves `qa/010`–`020` to fixture files.
+  - Historical note: `claude-team`, `claude-vendor-a` and `claude-vendor-b` below are anonymized aliases for personal accounts from
+    the original setup, not shipped account ids.
 
   Background:
     Given the fixtures, HOME, TZ and DANDELION_* variables of features/020-route-kimi-k3-grok-47.feature
@@ -169,9 +171,9 @@ Feature: 021 - read route lines from routes.json, and route claude as Opus 5.5
       | route --high | claude-team 10/10/80, cursor total 50                    | model-h2 cursor         |
       | route --high | claude-team 10/75/0, claude 50/50/50                     | model-h1 max claude     |
 
-  Scenario: The shipped file holds claude-team at 75%
-    Then "routes.json" at the repo root sets `"limit": 75` on route.claude-team and no limit on any other provider
-    And `route --why` lists an account at its limit first, as "limited: claude-team (weekly 76%, limit 75%, back <local time>)"
+  Scenario: A 75% account limit is shown in --why and on its panel
+    Given DANDELION_ROUTES_FILE is F with `"limit": 75` on route.claude-team (an anonymized historical alias) and no limit on any other provider
+    Then `route --why` lists an account at its limit first, as "limited: claude-team (weekly 76%, limit 75%, back <local time>)"
     And `route --high --why` ends its skipped line with the same "limited: …" list for chain accounts
     And its panel shows `limited · back <local time>` where a tripped panel shows `tripped · back <local time>`
 

@@ -3,7 +3,8 @@ Feature: 023 - block an account that hit its limit, and route around it
   Assumptions (the task is silent here):
   - Claude Code's limit is recognised on `claude`, `claude-work` and `claude-team`, grok's on `grok`, codex's on `codex` and
     `codex-team`, and agy's on `agy` (see the codex and agy scenarios at the end). `claude-vendor-a` and `claude-vendor-b` run the claude CLI against other
-    vendors, so their errors are not Anthropic limits and they are never blocked by this slice.
+    vendors, so their errors are not Anthropic limits and they are never blocked by this slice. (`claude-team`, `codex-team`,
+    `claude-vendor-a` and `claude-vendor-b` are anonymized historical aliases from the original setup, not shipped account ids.)
   - The final result is the last non-empty line of the child's stdout; when that is not a limit hit, the last non-empty line of
     its stderr. It must parse as a JSON object with `type` "result", `is_error` true and a `result` string whose first clause (the
     text before the first ` · `) is "You've hit your", any words, then "limit" or "limits". A typographic apostrophe counts too.

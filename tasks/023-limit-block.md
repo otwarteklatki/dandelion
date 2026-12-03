@@ -14,7 +14,7 @@ An earlier one ended `· your 5-hour limit resets 6:20pm (Europe/London)`.
 
 ## Detect
 
-`run --headless` passes the child's stdout and stderr through to dandelion's own, byte for byte, and keeps the tail of each. When the child exits non-zero on `claude`, `claude-work` or `claude-team`, dandelion reads the final line of its stdout (then of its stderr) as Claude Code's JSON result. It is a limit hit when that object has `"type": "result"`, `"is_error": true` and a `result` whose first clause reads "You've hit your … limit". Anything else is not: a line merely containing those words, a result with `is_error` false, exit 0, a timeout, or another account. An agent can write that sentence in its own work, so the final result object is the only anchor. Other CLIs come in a later slice; the recogniser is kept per CLI so adding one is one entry.
+`run --headless` passes the child's stdout and stderr through to dandelion's own, byte for byte, and keeps the tail of each. When the child exits non-zero on `claude`, `claude-work` or the anonymized historical alias `claude-team`, dandelion reads the final line of its stdout (then of its stderr) as Claude Code's JSON result. It is a limit hit when that object has `"type": "result"`, `"is_error": true` and a `result` whose first clause reads "You've hit your … limit". Anything else is not: a line merely containing those words, a result with `is_error` false, exit 0, a timeout, or another account. An agent can write that sentence in its own work, so the final result object is the only anchor. Other CLIs come in a later slice; the recogniser is kept per CLI so adding one is one entry.
 
 ## Remember
 

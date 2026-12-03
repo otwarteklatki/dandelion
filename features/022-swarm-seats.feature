@@ -40,6 +40,8 @@ Feature: 022 - hand out swarm seats, and launch one seat headless
     prompt never routes to an inline-template account. When none of the others routes, it prints `none` and exits 1. With
     `--seat` nothing is re-routed: an inline template still exits 2 with the prompt-too-long line. A prompt of at most 120000
     bytes routes as before.
+  - Historical note: `codex-team` below is an anonymized alias for a secondary codex account from the original setup, not a shipped
+    account id.
 
   Background:
     Given a fixture routes file "F" through DANDELION_ROUTES_FILE with the lines of qa/routes.fixture.json, no `swarm` section
