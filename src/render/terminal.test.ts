@@ -25,9 +25,24 @@ import { formatResetAt, highRouteLine, nextLocalMidnight, routeLine, usageClass,
 import { renderRoute } from './route.ts';
 
 const LINES: RouteLines = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+    { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+    { id: 'agy', driver: 'agy' },
+    { id: 'kimi', driver: 'kimi' },
+    { id: 'grok', driver: 'grok' },
+    { id: 'codex', driver: 'codex' },
+    { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+    { id: 'cursor', driver: 'cursor' },
+    { id: 'junie', driver: 'junie' },
+    { id: 'hermes', driver: 'hermes' },
+    { id: 'kilo', driver: 'kilo' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
+    'claude-animus': { standard: 'model-a high', max: 'model-a max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d max', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },
@@ -35,7 +50,8 @@ const LINES: RouteLines = {
     junie: { standard: 'model-g high', max: 'model-g high' },
     hermes: { standard: 'vendor/model-h xhigh', max: 'vendor/model-h xhigh' },
     codex: { standard: 'model-i high', max: 'model-i xhigh' },
-    'codex-animus': { standard: 'model-i high', max: 'model-i xhigh' }
+    'codex-animus': { standard: 'model-i high', max: 'model-i xhigh' },
+    kilo: { standard: 'vendor/model-k max', max: 'vendor/model-k max' }
   },
   high: { fable: 'model-h1 max', codex: 'model-i xhigh', cursor: 'model-f', opus: 'model-a max', grok: 'model-e xhigh', agy: 'model-c high' }
 };
@@ -1245,7 +1261,7 @@ describe('route boxes', () => {
 
   it('shows the lines of the routes file it is given', () => {
     const route = { ...LINES.route, 'claude-work': { standard: 'model-b high', max: 'model-b max' } };
-    const lines = boxLines(boxView(ROUTED, { routes: { lines: { route, high: { ...LINES.high, fable: 'model-h1 max' } } } }), true, NOW);
+    const lines = boxLines(boxView(ROUTED, { routes: { lines: { ...LINES, route, high: { ...LINES.high, fable: 'model-h1 max' } } } }), true, NOW);
     expect(lines.slice(1, 3)).toEqual([
       `| ${'model-b high'.padEnd(31)} |  | ${'model-h1 max'.padEnd(31)} |`,
       `| ${'claude-work'.padEnd(31)} |  | ${'claude-work'.padEnd(31)} |`
@@ -2008,10 +2024,40 @@ describe('tripped badge', () => {
     const usage = claude(session(10), { label: 'weekly', kind: 'weekly', usedPct: 80, resetsAt: RESET_AT });
     const limited = `limited · back ${backText}`;
     expect(renderDashboard([usage], true, NOW, [], 'UTC', { claude: 75 }).split('\n')[2]).toBe(`claude${' '.repeat(72 - 6 - limited.length)}${limited}`);
-    const capped = { ...LINES, route: { ...LINES.route, claude: { ...LINES.route.claude, limit: 75 } } };
+    const capped: RouteLines = { ...LINES, accounts: LINES.accounts.map((account) => (account.id === 'claude' ? { ...account, limit: 75 } : account)) };
     const frame = renderLiveFrame({ slots: [{ id: 'claude', usage }], spinner: 0, refreshing: false, footer: false, ineligible: [], zone: 'UTC', routes: { lines: capped } }, true, NOW);
     expect(frame.split('\n').find((line) => line.startsWith('claude'))).toBe(`claude${' '.repeat(72 - 6 - limited.length)}${limited}`);
     expect(once(usage, true)).toBe('claude');
+  });
+
+  it('ignores cursor api when calculating the limited badge', () => {
+    const cursorUsage = (id: string, totalPct: number, apiPct: number): ProviderUsage => ({
+      id,
+      displayName: id,
+      windows: [
+        { label: 'total', kind: 'weekly', usedPct: totalPct, resetsAt: RESET_AT },
+        { label: 'api', kind: 'weekly', usedPct: apiPct, resetsAt: RESET_AT }
+      ],
+      fetchedAt: NOW,
+      status: 'ok'
+    });
+    const cursor = cursorUsage('cursor', 10, 80);
+    expect(renderDashboard([cursor], true, NOW, [], 'UTC', { cursor: 75 }).split('\n')[2]).toBe('cursor');
+    expect(renderDashboard([cursor], true, NOW, [], 'UTC', { cursor: 75 }, LINES.accounts).split('\n')[2]).toBe('cursor');
+    const capped: RouteLines = {
+      ...LINES,
+      accounts: [
+        ...LINES.accounts.map((account) => (account.id === 'cursor' ? { ...account, limit: 75 } : account)),
+        { id: 'cursor-team', driver: 'cursor', limit: 75 }
+      ],
+      route: { ...LINES.route, 'cursor-team': { standard: 'model-f', max: 'model-f' } }
+    };
+    const team = cursorUsage('cursor-team', 10, 80);
+    expect(renderDashboard([team], true, NOW, [], 'UTC', { 'cursor-team': 75 }, capped.accounts).split('\n')[2]).toBe('cursor-team');
+    expect(renderDashboard([cursorUsage('cursor-team', 80, 10)], true, NOW, [], 'UTC', { 'cursor-team': 75 }, capped.accounts).split('\n')[2]).toContain('limited · back');
+    const frameLines = renderLiveFrame({ slots: [{ id: 'cursor', usage: cursor }, { id: 'cursor-team', usage: team }], spinner: 0, refreshing: false, footer: false, ineligible: [], zone: 'UTC', routes: { lines: capped } }, true, NOW).split('\n');
+    const headers = frameLines.flatMap((line, index) => (frameLines[index - 1] === '='.repeat(72) ? [line] : []));
+    expect(headers).toEqual(['cursor', 'cursor-team']);
   });
 
   it('shows limited ahead of tripped when both apply', () => {

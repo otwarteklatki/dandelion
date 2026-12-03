@@ -5,10 +5,25 @@ import { openEligibility, openHidden, openHistory, openUsageSnapshot, openView, 
 import { launchOf } from './launch.ts';
 import { startLive, type CopyResult } from './live.ts';
 
-const LINES = {
+const LINES: NonNullable<Routes['lines']> = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+    { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+    { id: 'agy', driver: 'agy' },
+    { id: 'kimi', driver: 'kimi' },
+    { id: 'grok', driver: 'grok' },
+    { id: 'codex', driver: 'codex' },
+    { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+    { id: 'cursor', driver: 'cursor' },
+    { id: 'junie', driver: 'junie' },
+    { id: 'hermes', driver: 'hermes' },
+    { id: 'kilo', driver: 'kilo' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
+    'claude-animus': { standard: 'model-a high', max: 'model-a max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d max', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },

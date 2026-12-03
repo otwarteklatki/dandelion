@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   HIGH_CHAIN,
+  accountHold,
   dueReprobes,
+  expandHome,
   formatCountdown,
   highDecision,
   highRouteLine,
@@ -27,6 +29,7 @@ import {
   sortSuffix,
   summariseFleet,
   validInstant,
+  type AccountConfig,
   type Block,
   type ProviderUsage,
   type RouteLines,
@@ -35,7 +38,23 @@ import {
   type WindowKind
 } from './index.ts';
 
+const ACCOUNTS: AccountConfig[] = [
+  { id: 'claude', driver: 'claude' },
+  { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+  { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+  { id: 'agy', driver: 'agy' },
+  { id: 'kimi', driver: 'kimi' },
+  { id: 'grok', driver: 'grok' },
+  { id: 'codex', driver: 'codex' },
+  { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+  { id: 'cursor', driver: 'cursor' },
+  { id: 'junie', driver: 'junie' },
+  { id: 'hermes', driver: 'hermes' },
+  { id: 'kilo', driver: 'kilo' }
+];
+
 const LINES: RouteLines = {
+  accounts: ACCOUNTS,
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
@@ -94,6 +113,7 @@ describe('summariseFleet', () => {
 
 
 const F: RouteLines = {
+  accounts: ACCOUNTS,
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-b high', max: 'model-b max' },
@@ -115,15 +135,54 @@ function reversedKeys<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.entries(record).reverse());
 }
 
-const R: RouteLines = { high: reversedKeys(F.high), route: reversedKeys(F.route) };
+const R: RouteLines = { accounts: F.accounts, high: reversedKeys(F.high), route: reversedKeys(F.route) };
 
-const CAPPED: RouteLines = { ...LINES, route: { ...LINES.route, 'claude-animus': { ...LINES.route['claude-animus'], limit: 75 }, agy: { ...LINES.route.agy, limit: 95 } } };
+function withAccountLimits(accounts: AccountConfig[], limits: Record<string, number>): AccountConfig[] {
+  return accounts.map((account) => (Object.hasOwn(limits, account.id) ? { ...account, limit: limits[account.id] } : account));
+}
+
+const CAPPED: RouteLines = { ...LINES, accounts: withAccountLimits(LINES.accounts, { 'claude-animus': 75, agy: 95 }) };
+
+describe('expandHome', () => {
+  it('expands a leading ~/ against the given home directory and leaves absolute paths unchanged', () => {
+    expect(expandHome('~/x', '/home/u')).toBe('/home/u/x');
+    expect(expandHome('~/.claude-work', '/home/u')).toBe('/home/u/.claude-work');
+    expect(expandHome('/abs/x', '/home/u')).toBe('/abs/x');
+    expect(expandHome('~/x', '/home/u/')).toBe('/home/u/x');
+    expect(expandHome('~/x', '/')).toBe('/x');
+  });
+});
 
 describe('limitsOf', () => {
   it('collects the limit of every entry that sets one', () => {
     expect(limitsOf(CAPPED)).toEqual({ 'claude-animus': 75, agy: 95 });
     expect(limitsOf(LINES)).toEqual({});
     expect(limitsOf(undefined)).toEqual({});
+  });
+});
+
+describe('accountHold', () => {
+  const NOW = '2026-09-14T11:00:00.000Z';
+  const RESET = '2026-09-20T00:00:00.000Z';
+
+  it('ignores off-route cursor api windows by configured driver and skips kilo accounts', () => {
+    const apiOver = (id: string) => ({
+      id,
+      status: 'ok',
+      windows: [
+        { label: 'total', kind: 'weekly' as const, usedPct: 10, resetsAt: RESET },
+        { label: 'api', kind: 'weekly' as const, usedPct: 90, resetsAt: RESET }
+      ]
+    });
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 }, 'cursor')).toBeUndefined();
+    expect(accountHold(apiOver('cursor-team'), NOW, { 'cursor-team': 80 }, 'cursor')).toBeUndefined();
+    expect(accountHold({ id: 'cursor-team', status: 'ok', windows: [{ label: 'api', kind: 'rolling', usedPct: 95, resetsAt: RESET }] }, NOW, {}, 'cursor')).toBeUndefined();
+    expect(accountHold({ id: 'cursor-team', status: 'ok', windows: [{ label: 'total', kind: 'weekly', usedPct: 80, resetsAt: RESET }] }, NOW, { 'cursor-team': 80 }, 'cursor')).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 }, 'claude')).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold({ id: 'kilo-team', status: 'ok', windows: [{ label: '5h', kind: 'rolling', usedPct: 95, resetsAt: RESET }] }, NOW, {}, 'kilo')).toBeUndefined();
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 })).toBeUndefined();
+    expect(accountHold(apiOver('claude-team'), NOW, { 'claude-team': 80 })).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold({ id: 'cursor', status: 'ok', windows: [] }, NOW, { cursor: 80 }, 'cursor')).toBeUndefined();
   });
 });
 
@@ -174,7 +233,7 @@ describe('routeLine', () => {
   });
 
   it('uses Kilo as a balance-only standard fallback with no synthetic score or window', () => {
-    const decision = routeDecision([kiloOf(14.15)], NOW, MIDNIGHT, [], {});
+    const decision = routeDecision(LINES.accounts, [kiloOf(14.15)], NOW, MIDNIGHT, []);
     expect(decision.chosen).toEqual({ rule: 'balance', id: 'kilo' });
     expect(decision.chosen).not.toHaveProperty('left');
     expect(decision.chosen).not.toHaveProperty('label');
@@ -201,7 +260,7 @@ describe('routeLine', () => {
 
   it('decides the same pick routeLine prints, with the skipped accounts', () => {
     const usages = 'claude: rolling 95 @-; agy: weekly 40 @-; grok: weekly 10 @-; junie: unavailable'.split('; ').map(usageOf);
-    expect(routeDecision(usages, NOW, MIDNIGHT, ['grok'], {})).toEqual({
+    expect(routeDecision(LINES.accounts, usages, NOW, MIDNIGHT, ['grok'])).toEqual({
       chosen: { rule: 'headroom', id: 'agy', left: 60 },
       rivals: [],
       skipped: { blocked: [], limited: [], tripped: [{ id: 'claude', label: 'rolling', usedPct: 95 }], ineligible: ['grok'], unavailable: ['claude-work', 'claude-animus', 'kimi', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'] }
@@ -211,25 +270,25 @@ describe('routeLine', () => {
 
   it('reports when a tripped account comes back, the latest reset of its tripping windows', () => {
     const usages = [usageOf('claude: rolling 91 @2026-09-15T05:00:00.000Z, rolling 97 @2026-09-15T04:00:00.000Z, rolling 10 @2026-09-16T00:00:00.000Z')];
-    expect(routeDecision(usages, NOW, MIDNIGHT, [], {}).skipped.tripped).toEqual([{ id: 'claude', label: 'rolling', usedPct: 97, backAt: '2026-09-15T05:00:00.000Z' }]);
+    expect(routeDecision(LINES.accounts, usages, NOW, MIDNIGHT, []).skipped.tripped).toEqual([{ id: 'claude', label: 'rolling', usedPct: 97, backAt: '2026-09-15T05:00:00.000Z' }]);
   });
 
   it('gives no back time when a tripping window has no reset or the reset has passed', () => {
     const missing = [usageOf('claude: rolling 91 @2026-09-15T05:00:00.000Z, rolling 97 @-')];
     const past = [usageOf('claude: rolling 97 @2026-09-14T00:00:00.000Z')];
-    expect(routeDecision(missing, NOW, MIDNIGHT, [], {}).skipped.tripped[0]).not.toHaveProperty('backAt');
-    expect(routeDecision(past, NOW, MIDNIGHT, [], {}).skipped.tripped[0]).not.toHaveProperty('backAt');
+    expect(routeDecision(LINES.accounts, missing, NOW, MIDNIGHT, []).skipped.tripped[0]).not.toHaveProperty('backAt');
+    expect(routeDecision(LINES.accounts, past, NOW, MIDNIGHT, []).skipped.tripped[0]).not.toHaveProperty('backAt');
   });
 
   it('reports the most used rolling window of a tripped account', () => {
     const usages = [usageOf('claude: rolling 91 @-, rolling 97 @-')];
-    expect(routeDecision(usages, NOW, MIDNIGHT, [], {}).skipped.tripped).toEqual([{ id: 'claude', label: 'rolling', usedPct: 97 }]);
+    expect(routeDecision(LINES.accounts, usages, NOW, MIDNIGHT, []).skipped.tripped).toEqual([{ id: 'claude', label: 'rolling', usedPct: 97 }]);
   });
 
   it('does not trip a rolling window at 89.5 used and keeps the account a candidate', () => {
     expect(routeOf('kimi: rolling 89.5 @-, weekly 10 @2026-09-20T00:00:00.000Z')).toBe('model-d max kimi');
-    expect(routeDecision([usageOf('kimi: rolling 89.5 @-')], NOW, MIDNIGHT, [], {}).skipped.tripped).toEqual([]);
-    expect(routeDecision([usageOf('kimi: rolling 90 @-')], NOW, MIDNIGHT, [], {}).skipped.tripped).toHaveLength(1);
+    expect(routeDecision(LINES.accounts, [usageOf('kimi: rolling 89.5 @-')], NOW, MIDNIGHT, []).skipped.tripped).toEqual([]);
+    expect(routeDecision(LINES.accounts, [usageOf('kimi: rolling 90 @-')], NOW, MIDNIGHT, []).skipped.tripped).toHaveLength(1);
   });
 
   it('skips an account once any rolling or weekly window reaches its limit', () => {
@@ -250,17 +309,17 @@ describe('routeLine', () => {
 
   it('lists an account at its limit once, with its most used window and the latest reset at or over the limit', () => {
     const usages = [usageOf('claude-animus: rolling 95 @2026-09-14T15:00:00.000Z, weekly 80 @2026-09-17T00:00:00.000Z, weekly 20 @2026-09-20T00:00:00.000Z')];
-    expect(routeDecision(usages, NOW, MIDNIGHT, [], { 'claude-animus': 75 }).skipped).toMatchObject({ limited: [{ id: 'claude-animus', label: 'rolling', usedPct: 95, limit: 75, backAt: '2026-09-17T00:00:00.000Z' }], tripped: [] });
+    expect(routeDecision(withAccountLimits(LINES.accounts, { 'claude-animus': 75 }), usages, NOW, MIDNIGHT, []).skipped).toMatchObject({ limited: [{ id: 'claude-animus', label: 'rolling', usedPct: 95, limit: 75, backAt: '2026-09-17T00:00:00.000Z' }], tripped: [] });
   });
 
   it('keeps the 90% trip under a limit above it and stops weekly windows at the limit', () => {
-    const limits = { agy: 95 };
-    expect(routeDecision([usageOf('agy: rolling 92 @-, weekly 10 @-')], NOW, MIDNIGHT, [], limits).skipped).toMatchObject({ limited: [], tripped: [{ id: 'agy', label: 'rolling', usedPct: 92 }] });
-    expect(routeDecision([usageOf('agy: rolling 10 @-, weekly 95 @-')], NOW, MIDNIGHT, [], limits).skipped).toMatchObject({ limited: [{ id: 'agy', label: 'weekly', usedPct: 95, limit: 95 }], tripped: [] });
+    const accounts = withAccountLimits(LINES.accounts, { agy: 95 });
+    expect(routeDecision(accounts, [usageOf('agy: rolling 92 @-, weekly 10 @-')], NOW, MIDNIGHT, []).skipped).toMatchObject({ limited: [], tripped: [{ id: 'agy', label: 'rolling', usedPct: 92 }] });
+    expect(routeDecision(accounts, [usageOf('agy: rolling 10 @-, weekly 95 @-')], NOW, MIDNIGHT, []).skipped).toMatchObject({ limited: [{ id: 'agy', label: 'weekly', usedPct: 95, limit: 95 }], tripped: [] });
   });
 
   it('lists an ineligible account at its limit only as ineligible', () => {
-    const { limited, ineligible } = routeDecision([usageOf('claude-animus: weekly 80 @-')], NOW, MIDNIGHT, ['claude-animus'], { 'claude-animus': 75 }).skipped;
+    const { limited, ineligible } = routeDecision(withAccountLimits(LINES.accounts, { 'claude-animus': 75 }), [usageOf('claude-animus: weekly 80 @-')], NOW, MIDNIGHT, ['claude-animus']).skipped;
     expect([limited, ineligible]).toEqual([[], ['claude-animus']]);
   });
 
@@ -269,7 +328,7 @@ describe('routeLine', () => {
     const usages = 'claude-work: weekly 98 @2026-09-14T17:00:00.000Z; claude: weekly 30 @-; codex: weekly 40 @-'.split('; ').map(usageOf);
     expect(routeLine(LINES, usages, NOW, MIDNIGHT, [])).toBe('model-a max claude-work');
     expect(routeLine(LINES, usages, NOW, MIDNIGHT, [], [block])).toBe('model-a high claude');
-    const { skipped } = routeDecision(usages, NOW, MIDNIGHT, [], {}, [block]);
+    const { skipped } = routeDecision(LINES.accounts, usages, NOW, MIDNIGHT, [], [block]);
     expect(skipped.blocked).toEqual([block]);
     expect(skipped.unavailable).not.toContain('claude-work');
   });
@@ -277,7 +336,7 @@ describe('routeLine', () => {
   it('lists blocked accounts in dashboard order, drops ids it does not route, and lists a blocked account with routing off only as ineligible', () => {
     const until = '2026-09-14T17:00:00.000Z';
     const blocks = [{ id: 'codex', until }, { id: 'nobody', until }, { id: 'claude', until }, { id: 'agy', until }];
-    const { blocked, ineligible, unavailable } = routeDecision([usageOf('codex: weekly 10 @-')], NOW, MIDNIGHT, ['agy'], {}, blocks).skipped;
+    const { blocked, ineligible, unavailable } = routeDecision(LINES.accounts, [usageOf('codex: weekly 10 @-')], NOW, MIDNIGHT, ['agy'], blocks).skipped;
     expect(blocked.map(({ id }) => id)).toEqual(['claude', 'codex']);
     expect(ineligible).toEqual(['agy']);
     expect(unavailable).not.toContain('claude');
@@ -602,7 +661,7 @@ describe('highRouteLine', () => {
 
   it('lists only chain accounts at their limit, with when they come back', () => {
     const usages = 'claude-animus: session rolling 80 resetting soon, weekly weekly 10; kimi: 5h rolling 99'.split('; ').map(usageOf);
-    expect(highDecision(usages, NOW, [], { 'claude-animus': 75, kimi: 50 }).limited).toEqual([{ id: 'claude-animus', label: 'session', usedPct: 80, limit: 75, backAt: '2026-09-14T12:00:00.000Z' }]);
+    expect(highDecision(withAccountLimits(LINES.accounts, { 'claude-animus': 75, kimi: 50 }), usages, NOW, []).limited).toEqual([{ id: 'claude-animus', label: 'session', usedPct: 80, limit: 75, backAt: '2026-09-14T12:00:00.000Z' }]);
   });
 
   it('skips a blocked account on every rank, and lists only blocked chain accounts that are not ineligible', () => {
@@ -611,19 +670,19 @@ describe('highRouteLine', () => {
     expect(highRouteLine(LINES, usages, NOW, [])).toBe('model-h1 max claude-work');
     expect(highRouteLine(LINES, usages, NOW, [], [{ id: 'claude-work', until }])).toBe('model-f cursor');
     const blocks = [{ id: 'kimi', until }, { id: 'claude-work', until }, { id: 'agy', until }];
-    const decision = highDecision(usages, NOW, ['agy'], {}, blocks);
+    const decision = highDecision(LINES.accounts, usages, NOW, ['agy'], blocks);
     expect(decision.blocked).toEqual([{ id: 'claude-work', until }]);
     expect(decision.skipped).toEqual([{ rank: 1, name: 'fable', usedPct: undefined }, { rank: 2, name: 'codex', usedPct: undefined }]);
   });
 
   it('pins the chain entry by entry', () => {
     expect(HIGH_CHAIN).toEqual([
-      { rank: 1, name: 'fable', providers: ['claude', 'claude-work', 'claude-animus'], matcher: 'fable' },
-      { rank: 2, name: 'codex', providers: ['codex', 'codex-animus'] },
-      { rank: 3, name: 'cursor', providers: ['cursor'] },
-      { rank: 4, name: 'opus', providers: ['claude', 'claude-work', 'claude-animus'] },
-      { rank: 5, name: 'grok', providers: ['grok'] },
-      { rank: 6, name: 'agy', providers: ['agy'] }
+      { rank: 1, name: 'fable', driver: 'claude', matcher: 'fable' },
+      { rank: 2, name: 'codex', driver: 'codex' },
+      { rank: 3, name: 'cursor', driver: 'cursor' },
+      { rank: 4, name: 'opus', driver: 'claude' },
+      { rank: 5, name: 'grok', driver: 'grok' },
+      { rank: 6, name: 'agy', driver: 'agy' }
     ]);
   });
 
@@ -931,14 +990,18 @@ describe('openRoutes', () => {
     expect(reads).toEqual(['/shipped/routes.json']);
   });
 
-  it('reads a limit on any account with usage windows', () => {
+  it('reads a limit, home and swarm flag on accounts', () => {
     const text = edited((value) => {
-      Object.assign(value.route['claude-animus'] as object, { limit: 75 });
-      Object.assign(value.route.agy as object, { limit: 100 });
-      Object.assign(value.route.kimi as object, { limit: 1 });
+      const accounts = value.accounts as unknown as Record<string, unknown>[];
+      Object.assign(accounts[0], { home: '/abs/claude', swarm: true });
+      Object.assign(accounts[2], { limit: 75, swarm: false });
+      Object.assign(accounts[3], { limit: 100 });
+      Object.assign(accounts[4], { limit: 1 });
+      Object.assign(accounts[6], { home: '~/codex-alt' });
     });
     const { file } = fileOf({ [PATH]: text });
-    expect(openRoutes({ DANDELION_ROUTES_FILE: PATH }, '/shipped/routes.json', file).lines?.route['claude-animus']).toEqual({ ...F.route['claude-animus'], limit: 75 });
+    const result = openRoutes({ DANDELION_ROUTES_FILE: PATH }, '/shipped/routes.json', file);
+    expect(result.lines?.accounts[2]).toEqual({ id: 'claude-animus', driver: 'claude', home: '~/.claude-animus', limit: 75, swarm: false });
     expect(problemOf(text)).toBeUndefined();
   });
 
@@ -952,11 +1015,59 @@ describe('openRoutes', () => {
     expect(openRoutes({}, '/shipped/routes.json', file)).toEqual({ fault: { path: '/shipped/routes.json', problem: 'cannot be read' } });
   });
 
+  it('accepts custom accounts with matching route, swarm.cap and swarm.burnPerSeatHour keys', () => {
+    const text = edited((value) => {
+      const accounts = value.accounts as unknown as Record<string, unknown>[];
+      accounts.push({ id: 'claude-team', driver: 'claude', home: '~/.claude-team', limit: 80, swarm: false });
+      value.route['claude-team'] = { standard: 'model-a high', max: 'model-a max' };
+      value.swarm = { cap: { 'claude-team': 3, default: 2 }, burnPerSeatHour: { 'claude-team': 15, default: 10 } };
+    });
+    expect(problemOf(text)).toBeUndefined();
+  });
+
   it.each<[string, string, string]>([
     ['invalid JSON', '{"route":', 'is not valid JSON'],
     ['empty', '', 'is not valid JSON'],
     ['not an object', '[]', 'the file is not a JSON object'],
     ['top-level null', 'null', 'the file is not a JSON object'],
+    ['accounts missing', edited((value) => { delete value.accounts; }), 'accounts is missing'],
+    ['accounts empty array', edited((value) => { value.accounts = [] as never; }), 'accounts is not a non-empty array'],
+    ['accounts not an array', edited((value) => { value.accounts = {} as never; }), 'accounts is not a non-empty array'],
+    ['accounts null', edited((value) => { value.accounts = null as never; }), 'accounts is not a non-empty array'],
+    ['account entry not an object', edited((value) => { (value.accounts as unknown as unknown[])[0] = null; }), 'accounts[0] is not a JSON object'],
+    ['account entry array', edited((value) => { (value.accounts as unknown as unknown[])[1] = []; }), 'accounts[1] is not a JSON object'],
+    ['account entry missing id', edited((value) => { delete (value.accounts as unknown as Record<string, unknown>[])[0].id; }), 'accounts[0].id is missing'],
+    ['account entry missing driver', edited((value) => { delete (value.accounts as unknown as Record<string, unknown>[])[2].driver; }), 'accounts[2].driver is missing'],
+    ['account id empty', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = ''; }), 'accounts[0].id is not a valid account id'],
+    ['account id starts with hyphen', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = '-claude'; }), 'accounts[0].id is not a valid account id'],
+    ['account id uppercase', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = 'Claude'; }), 'accounts[0].id is not a valid account id'],
+    ['account id underscore', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = 'claude_team'; }), 'accounts[0].id is not a valid account id'],
+    ['account id non-string', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = 123; }), 'accounts[0].id is not a valid account id'],
+    ['account id default', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].id = 'default'; }), 'accounts[0].id must not be "default"'],
+    ['duplicate account id', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[2].id = 'claude'; }), 'accounts[2].id is already used'],
+    ['unknown driver', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[2].driver = 'openai'; }), 'accounts[2].driver is not a known driver'],
+    ['non-string driver', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[2].driver = 5; }), 'accounts[2].driver is not a known driver'],
+    ['unknown account key', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[1].extra = true; }), 'unknown key accounts[1].extra'],
+    ['inherited account key', edited((value) => { Object.defineProperty((value.accounts as unknown as Record<string, unknown>[])[0], 'toString', { value: 'x', enumerable: true }); }), 'unknown key accounts[0].toString'],
+    ['home on grok driver', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[5].home = '~/.grok'; }), 'accounts[5].home is only allowed on claude and codex accounts'],
+    ['home on kilo driver', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[11].home = '/abs/kilo'; }), 'accounts[11].home is only allowed on claude and codex accounts'],
+    ['home empty', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = ''; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['home relative', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = '.claude-work'; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['home bare tilde', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = '~'; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['home tilde slash only', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = '~/'; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['home tilde user', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = '~alice/dir'; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['home non-string', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[0].home = null; }), 'accounts[0].home is not an absolute path or ~/...'],
+    ['account limit of 0', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[2].limit = 0; }), 'accounts[2].limit is not a whole percent from 1 to 100'],
+    ['account limit above 100', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[2].limit = 101; }), 'accounts[2].limit is not a whole percent from 1 to 100'],
+    ['fractional account limit', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[6].limit = 75.5; }), 'accounts[6].limit is not a whole percent from 1 to 100'],
+    ['string account limit', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[6].limit = '75'; }), 'accounts[6].limit is not a whole percent from 1 to 100'],
+    ['null account limit', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[6].limit = null; }), 'accounts[6].limit is not a whole percent from 1 to 100'],
+    ['limit on kilo account', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[11].limit = 75; }), 'accounts[11].limit is not allowed on kilo accounts'],
+    ['swarm non-boolean string', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[1].swarm = 'no'; }), 'accounts[1].swarm is not true or false'],
+    ['swarm non-boolean number', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[1].swarm = 0; }), 'accounts[1].swarm is not true or false'],
+    ['swarm null', edited((value) => { (value.accounts as unknown as Record<string, unknown>[])[1].swarm = null; }), 'accounts[1].swarm is not true or false'],
+    ['route missing', edited((value) => { delete value.route; }), 'route is missing'],
+    ['high missing', edited((value) => { delete value.high; }), 'high is missing'],
     ['route not an object', edited((value) => { value.route = [] as never; }), 'route is not a JSON object'],
     ['high not an object', edited((value) => { value.high = 'x' as never; }), 'high is not a JSON object'],
     ['provider missing', edited((value) => { delete value.route.hermes; }), 'route.hermes is missing'],
@@ -970,20 +1081,122 @@ describe('openRoutes', () => {
     ['unknown high name', edited((value) => { value.high.sonnet = 'model-x'; }), 'unknown key high.sonnet'],
     ['unknown top-level key', edited((value) => { value.extra = {}; }), 'unknown key extra'],
     ['unknown entry key', edited((value) => { (value.route.cursor as Record<string, string>).maxx = 'model-f'; }), 'unknown key route.cursor.maxx'],
+    ['limit in route entry', edited((value) => { Object.assign(value.route['claude-animus'] as object, { limit: 75 }); }), 'unknown key route.claude-animus.limit'],
+    ['limit in kilo route entry', edited((value) => { Object.assign(value.route.kilo as object, { limit: 75 }); }), 'unknown key route.kilo.limit'],
+    ['swarm.exclude present', edited((value) => { value.swarm = { exclude: ['claude-work'] }; }), 'unknown key swarm.exclude'],
+    ['unknown swarm.cap key', edited((value) => { value.swarm = { cap: { ghost: 1 } }; }), 'unknown key swarm.cap.ghost'],
+    ['unknown swarm.burnPerSeatHour key', edited((value) => { value.swarm = { burnPerSeatHour: { ghost: 5 } }; }), 'unknown key swarm.burnPerSeatHour.ghost'],
     ['an inherited name as a key', edited((value) => { Object.defineProperty(value.high, 'toString', { value: 'model-x', enumerable: true }); }), 'unknown key high.toString'],
     ['three words', edited((value) => { (value.route.claude as Record<string, string>).max = 'model-a max extra'; }), 'route.claude.max is not "<model>" or "<model> <effort>"'],
     ['leading space', edited((value) => { value.high.fable = ' model-h1 max'; }), 'high.fable is not "<model>" or "<model> <effort>"'],
     ['trailing space', edited((value) => { (value.route.grok as Record<string, string>).standard = 'model-e xhigh '; }), 'route.grok.standard is not "<model>" or "<model> <effort>"'],
     ['two spaces', edited((value) => { (value.route.junie as Record<string, string>).max = 'model-g  high'; }), 'route.junie.max is not "<model>" or "<model> <effort>"'],
-    ['a limit of 0', edited((value) => { Object.assign(value.route['claude-animus'] as object, { limit: 0 }); }), 'route.claude-animus.limit is not a whole percent from 1 to 100'],
-    ['a limit above 100', edited((value) => { Object.assign(value.route['claude-animus'] as object, { limit: 101 }); }), 'route.claude-animus.limit is not a whole percent from 1 to 100'],
-    ['a fractional limit', edited((value) => { Object.assign(value.route.codex as object, { limit: 75.5 }); }), 'route.codex.limit is not a whole percent from 1 to 100'],
-    ['a limit as a string', edited((value) => { Object.assign(value.route.codex as object, { limit: '75' }); }), 'route.codex.limit is not a whole percent from 1 to 100'],
-    ['a null limit', edited((value) => { Object.assign(value.route.codex as object, { limit: null }); }), 'route.codex.limit is not a whole percent from 1 to 100'],
-    ['a limit on kilo', edited((value) => { Object.assign(value.route.kilo as object, { limit: 75 }); }), 'unknown key route.kilo.limit'],
     ['tab', edited((value) => { (value.route.hermes as Record<string, string>).standard = 'vendor/model-h\txhigh'; }), 'route.hermes.standard is not "<model>" or "<model> <effort>"']
   ])('names what is wrong with a bad file: %s', (_case, text, problem) => {
     expect(problemOf(text)).toBe(problem);
+  });
+});
+
+describe('driver-based routing for custom accounts', () => {
+  const NOW = '2026-09-14T11:00:00.000Z';
+  const MIDNIGHT = '2026-09-15T00:00:00.000Z';
+  const TEAM: RouteLines = {
+    ...LINES,
+    accounts: [
+      ...LINES.accounts,
+      { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+      { id: 'codex-team', driver: 'codex', home: '~/.codex-team' },
+      { id: 'cursor-team', driver: 'cursor' },
+      { id: 'junie-team', driver: 'junie' },
+      { id: 'kilo-team', driver: 'kilo' }
+    ],
+    route: {
+      ...LINES.route,
+      'claude-team': { standard: 'model-a high', max: 'model-a max' },
+      'codex-team': { standard: 'model-i high', max: 'model-i xhigh' },
+      'cursor-team': { standard: 'model-f', max: 'model-f' },
+      'junie-team': { standard: 'model-g high', max: 'model-g high' },
+      'kilo-team': { standard: 'vendor/model-k high', max: 'vendor/model-k max' }
+    }
+  };
+  const ok = (id: string, windows: UsageWindow[], balance?: { amount: number; currency: string }): ProviderUsage => ({
+    id,
+    displayName: id,
+    fetchedAt: NOW,
+    status: 'ok',
+    windows,
+    ...(balance === undefined ? {} : { balance })
+  });
+
+  it('trips claude-team at 90% on its session window', () => {
+    const grok = ok('grok', [{ label: 'credits', kind: 'weekly', usedPct: 95 }]);
+    expect(routeLine(TEAM, [ok('claude-team', [{ label: 'session', kind: 'rolling', usedPct: 90 }]), grok], NOW, MIDNIGHT, [])).toBe('model-e xhigh grok');
+    expect(routeLine(TEAM, [ok('claude-team', [{ label: 'session', kind: 'rolling', usedPct: 89.9 }]), grok], NOW, MIDNIGHT, [])).toBe('model-a high claude-team');
+  });
+
+  it('routes claude-team to fable and opus on --high and loses a tie to claude listed earlier', () => {
+    const fableTeam = ok('claude-team', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly Fable', kind: 'weekly', usedPct: 10 }]);
+    const fableClaude = ok('claude', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly Fable', kind: 'weekly', usedPct: 10 }]);
+    expect(highRouteLine(TEAM, [fableTeam], NOW, [])).toBe('model-h1 max claude-team');
+    expect(highRouteLine(TEAM, [fableTeam, fableClaude], NOW, [])).toBe('model-h1 max claude');
+    const opusTeam = ok('claude-team', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly', kind: 'weekly', usedPct: 30 }, { label: 'weekly Fable', kind: 'weekly', usedPct: 100 }]);
+    const opusClaude = ok('claude', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly', kind: 'weekly', usedPct: 30 }, { label: 'weekly Fable', kind: 'weekly', usedPct: 100 }]);
+    expect(highRouteLine(TEAM, [opusTeam], NOW, [])).toBe('model-a max claude-team');
+    expect(highRouteLine(TEAM, [opusTeam, opusClaude], NOW, [])).toBe('model-a max claude');
+  });
+
+  it('routes codex-team to rank 2 on --high', () => {
+    const codexTeam = ok('codex-team', [{ label: '5h', kind: 'rolling', usedPct: 10 }]);
+    const cursor = ok('cursor', [{ label: 'total', kind: 'weekly', usedPct: 5 }]);
+    expect(highRouteLine(TEAM, [codexTeam, cursor], NOW, [])).toBe('model-i xhigh codex-team');
+  });
+
+  it('ignores cursor-team api window on plain route while still gating --high', () => {
+    const cursorTeam = ok('cursor-team', [
+      { label: 'total', kind: 'weekly', usedPct: 40 },
+      { label: 'auto', kind: 'weekly', usedPct: 30 },
+      { label: 'api', kind: 'weekly', usedPct: 100 }
+    ]);
+    const agy = ok('agy', [{ label: 'weekly', kind: 'weekly', usedPct: 50 }]);
+    expect(routeLine(TEAM, [cursorTeam, agy], NOW, MIDNIGHT, [])).toBe('model-f cursor-team');
+    expect(routeLine(TEAM, [ok('cursor-team', [{ label: 'api', kind: 'weekly', usedPct: 10 }]), agy], NOW, MIDNIGHT, [])).toBe('model-c high agy');
+    expect(highRouteLine(TEAM, [cursorTeam, agy], NOW, [])).toBe('model-c high agy');
+  });
+
+  it('never routes junie-team at 0 credits', () => {
+    expect(routeLine(TEAM, [ok('junie-team', [{ label: 'credits', kind: 'weekly', usedPct: 100 }])], NOW, MIDNIGHT, [])).toBe('none');
+    expect(routeLine(TEAM, [ok('junie-team', [{ label: 'credits', kind: 'weekly', usedPct: 40 }])], NOW, MIDNIGHT, [])).toBe('model-g high junie-team');
+  });
+
+  it('uses kilo-team as balance fallback above $10, picks the first qualifying kilo in accounts order, and keeps it off --high', () => {
+    const kiloTeam = ok('kilo-team', [], { amount: 15, currency: '$' });
+    const kiloLow = ok('kilo', [], { amount: 10, currency: '$' });
+    const kiloOk = ok('kilo', [], { amount: 12, currency: '$' });
+    expect(routeLine(TEAM, [kiloLow, kiloTeam], NOW, MIDNIGHT, [])).toBe('vendor/model-k high kilo-team');
+    expect(routeLine(TEAM, [kiloTeam, kiloOk], NOW, MIDNIGHT, [])).toBe('vendor/model-k high kilo');
+    expect(routeLine(TEAM, [ok('kilo-team', [], { amount: 10, currency: '$' })], NOW, MIDNIGHT, [])).toBe('none');
+    expect(highRouteLine(TEAM, [{ ...kiloTeam, windows: [{ label: 'weekly', kind: 'weekly', usedPct: 10 }] }], NOW, [])).toBe('none');
+  });
+
+  it('breaks ties by accounts order in both plain route and route --high', () => {
+    const teamFirst: RouteLines = {
+      ...TEAM,
+      accounts: [
+        { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+        ...LINES.accounts
+      ]
+    };
+    const both = [
+      ok('claude', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly', kind: 'weekly', usedPct: 20 }]),
+      ok('claude-team', [{ label: 'session', kind: 'rolling', usedPct: 20 }, { label: 'weekly', kind: 'weekly', usedPct: 20 }])
+    ];
+    expect(routeLine(TEAM, both, NOW, MIDNIGHT, [])).toBe('model-a high claude');
+    expect(routeLine(teamFirst, both, NOW, MIDNIGHT, [])).toBe('model-a high claude-team');
+    expect(highRouteLine(teamFirst, both, NOW, [])).toBe('model-h1 max claude-team');
+  });
+
+  it('ignores probe usages whose id is not configured in accounts', () => {
+    expect(routeLine(TEAM, [ok('unconfigured', [{ label: 'weekly', kind: 'weekly', usedPct: 0 }])], NOW, MIDNIGHT, [])).toBe('none');
   });
 });
 

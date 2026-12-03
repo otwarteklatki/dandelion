@@ -59,9 +59,9 @@ import {
 } from '../render/index.ts';
 import { openClipboard, type CommandTry } from './clipboard.ts';
 import { accountsRefusing, extraArgs, headlessLaunchOf, launchOf, parseHeadlessArgs, promptProblem, type HeadlessArgs, type HeadlessExit, type HeadlessLaunch, type HeadlessSpawner, type Launch, type Prompt, type RunSpawner } from './launch.ts';
-import { parseHitArgs } from './hit.ts';
+import { hitAccountProblem, parseHitArgs, type HitArgs } from './hit.ts';
 import { blockedUntil, reportedUntil } from './limit-hit.ts';
-import { parseSeatsArgs } from './seats.ts';
+import { parseSeatsArgs, seatsAccountProblem, type SeatsArgs } from './seats.ts';
 import { startLive, type FixRunner, type Keyboard, type Notifier, type Screen } from './live.ts';
 
 export type { ProbeIo } from '../probes/index.ts';
@@ -332,7 +332,8 @@ export function routesWarning(env: Record<string, string | undefined>): string {
 export async function runApp(io: ProbeIo, env: Record<string, string | undefined>, now: string, maxAge?: number): Promise<string> {
   const usages = await cachedUsages(io, env, { now, maxAge });
   const noColor = env['NO_COLOR'] !== undefined;
-  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(routesOf(env).lines));
+  const { lines } = routesOf(env);
+  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(lines), lines?.accounts);
 }
 
 export type CachedRouteRequest = RouteRequest & { maxAge?: number };
@@ -357,14 +358,23 @@ export async function runRoute(io: ProbeIo, env: Record<string, string | undefin
 
 export type Clock = { now: string; zone: string };
 
+function seatError(problem: string): RouteOutput {
+  return { out: '', err: `dandelion: seats: ${problem}\n`, code: 2 };
+}
+
+async function seatedOutput(io: ProbeIo, env: Record<string, string | undefined>, lines: NonNullable<Routes['lines']>, args: SeatsArgs, clock: Clock): Promise<RouteOutput> {
+  const problem = seatsAccountProblem(args, lines.accounts.map(({ id }) => id));
+  if (problem !== undefined) return seatError(problem);
+  const usages = await cachedUsages(io, env, { now: clock.now, maxAge: args.maxAge });
+  const eligibility = eligibilityOf(io, env);
+  return renderSeats(lines, usages, eligibility.ineligible(), withBlocks({ ...args, ...clock }, eligibility));
+}
+
 export async function runSeats(io: ProbeIo, env: Record<string, string | undefined>, args: string[], clock: Clock): Promise<RouteOutput> {
   const parsed = parseSeatsArgs(args);
-  if (parsed.problem !== undefined) return { out: '', err: `dandelion: seats: ${parsed.problem}\n`, code: 2 };
+  if (parsed.problem !== undefined) return seatError(parsed.problem);
   const { lines, fault } = routesOf(env);
-  if (fault !== undefined) return renderRoutesFault(fault);
-  const usages = await cachedUsages(io, env, { now: clock.now, maxAge: parsed.args.maxAge });
-  const eligibility = eligibilityOf(io, env);
-  return renderSeats(lines, usages, eligibility.ineligible(), withBlocks({ ...parsed.args, ...clock }, eligibility));
+  return fault === undefined ? seatedOutput(io, env, lines, parsed.args, clock) : renderRoutesFault(fault);
 }
 
 function sessionOutput(path: string | undefined): string {
@@ -380,13 +390,26 @@ function heldOutput(eligibility: Eligibility, account: string, now: string): Rou
   return { out: `${account} hit its limit; not routed until ${held.until}\n`, err: '', code: 0 };
 }
 
-export function runHit(io: ProbeIo, env: Record<string, string | undefined>, args: string[], clock: Clock): RouteOutput {
-  const parsed = parseHitArgs(args);
-  if (parsed.problem !== undefined) return { out: '', err: `dandelion: hit: ${parsed.problem}\n`, code: 2 };
-  const { account, output } = parsed.args;
+function hitError(problem: string): RouteOutput {
+  return { out: '', err: `dandelion: hit: ${problem}\n`, code: 2 };
+}
+
+function recordHit(io: ProbeIo, env: Record<string, string | undefined>, { account, output }: HitArgs, clock: Clock): RouteOutput {
   const eligibility = eligibilityOf(io, env);
   if (eligibility.block(account, reportedUntil(account, sessionOutput(output), clock), clock.now)) return heldOutput(eligibility, account, clock.now);
   return { out: '', err: `dandelion: hit: cannot save the block for ${account}\n`, code: 1 };
+}
+
+function checkedHit(io: ProbeIo, env: Record<string, string | undefined>, lines: NonNullable<Routes['lines']>, args: HitArgs, clock: Clock): RouteOutput {
+  const problem = hitAccountProblem(args, lines.accounts.map(({ id }) => id));
+  return problem === undefined ? recordHit(io, env, args, clock) : hitError(problem);
+}
+
+export function runHit(io: ProbeIo, env: Record<string, string | undefined>, args: string[], clock: Clock): RouteOutput {
+  const parsed = parseHitArgs(args);
+  if (parsed.problem !== undefined) return hitError(parsed.problem);
+  const { lines, fault } = routesOf(env);
+  return fault === undefined ? checkedHit(io, env, lines, parsed.args, clock) : renderRoutesFault(fault);
 }
 
 type Rendered = (routes: Routes, usages: ProviderUsage[], ineligible: string[], request: SnapshotRequest) => string;

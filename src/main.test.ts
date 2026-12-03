@@ -27,7 +27,7 @@ vi.mock('./app/index.ts', async (importOriginal) => {
 
 const { main, runIfMain } = await import('./main.ts');
 const { runJson, runLine, runWaybar, runRoute, runRun, realRunSpawner, realHeadlessSpawner } = await import('./app/index.ts');
-const { highRouteLine, routeLine } = await import('./domain/index.ts');
+const { highRouteLine, openRoutes, routeLine } = await import('./domain/index.ts');
 
 const routeIo: ProbeIo = {
   runner: { run: async (command) => ({ stdout: command === 'claude' ? 'Current week (all models): 86% used' : '', stderr: '' }) },
@@ -765,6 +765,20 @@ describe('main', () => {
 
   describe('a copy of the checkout run through npm link symlinks', () => {
     const F = {
+      accounts: [
+        { id: 'claude', driver: 'claude' },
+        { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+        { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+        { id: 'agy', driver: 'agy' },
+        { id: 'kimi', driver: 'kimi' },
+        { id: 'grok', driver: 'grok' },
+        { id: 'codex', driver: 'codex' },
+        { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+        { id: 'cursor', driver: 'cursor' },
+        { id: 'junie', driver: 'junie' },
+        { id: 'hermes', driver: 'hermes' },
+        { id: 'kilo', driver: 'kilo' }
+      ],
       route: {
         claude: { standard: 'model-a high', max: 'model-a max' },
         'claude-work': { standard: 'model-b high', max: 'model-b max' },
@@ -1023,8 +1037,8 @@ describe('main', () => {
     expect(readme).toContain('`DANDELION_JUNIE_TOKEN_URL`');
     expect(readme).toContain('`DANDELION_JUNIE_QUOTA_URL`');
     const route = readme.split('## Route')[1].split('## ')[0];
-    expect(route).toContain('`grok`, `codex`, `codex-animus`, `cursor`, `junie` and `hermes`, in dashboard order');
-    expect(route).toContain('junie credits, hermes credits)');
+    expect(route).toContain('`grok`, `codex`, `codex-animus`, `cursor`, `junie`, `hermes` and `kilo`');
+    expect(route).toContain('`junie` credits, `hermes` credits)');
     expect(route).toContain('| cursor | `route.cursor.standard` | `route.cursor.max` |\n| junie | `route.junie.standard` | `route.junie.max` |\n');
     expect(route).toContain('so `--high` does not use junie');
   });
@@ -1047,10 +1061,10 @@ describe('main', () => {
     expect(readme).toMatch(/^- `DANDELION_HERMES_AUTH_FILE` - .*Defaults to `~\/\.hermes\/auth\.json`/m);
     expect(readme).toMatch(/^- `DANDELION_HERMES_PORTAL_BASE` - .*Defaults to `https:\/\/portal\.nousresearch\.com`/m);
     const route = readme.split('## Route')[1].split('## ')[0];
-    expect(route).toContain('`junie` and `hermes`, in dashboard order');
-    expect(route).toContain('hermes credits)');
+    expect(route).toContain('`junie`, `hermes` and `kilo`');
+    expect(route).toContain('`junie` credits, `hermes` credits)');
     expect(route).toContain('| junie | `route.junie.standard` | `route.junie.max` |\n| hermes | `route.hermes.standard` | `route.hermes.max` |\n');
-    expect(route).toContain('`--high` does not use hermes');
+    expect(route).toContain('`--high` does not use junie, hermes');
   });
 
   it('README documents the work claude account', () => {
@@ -1074,7 +1088,8 @@ describe('main', () => {
     expect(route).toContain('a codex account logged in with an API key has no windows, so it is not routed either');
     expect(route).toMatch(/Evaporation: a weekly window .* before the next local midnight with less than 97% and more than 0% left/);
     expect(route).toMatch(/Most headroom: .*lowest left over its rolling and weekly windows \(100 when it has neither\)/);
-    for (const id of ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'kilo']) expect(route).toContain(`| ${id} | \`route.${id}.standard\` | \`route.${id}.max\` |`);
+    expect(route).toContain('Ties go to the account listed earlier in `accounts` order in `routes.json`.');
+    for (const id of ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo']) expect(route).toContain(`| ${id} | \`route.${id}.standard\` | \`route.${id}.max\` |`);
   });
 
   it('README documents route --high and the account token', () => {
@@ -1083,17 +1098,17 @@ describe('main', () => {
     expect(commands).toMatch(/^- `dandelion route --high` \(or `npm start -- route --high`\) - .*strongest model.*prints `none` and exits 1/m);
     const route = readme.split('## Route')[1].split('## ')[0];
     for (const row of [
-      '| 1 | claude, claude-work, claude-animus | `fable`: the Fable weekly window plus session | `high.fable` |',
-      '| 2 | codex, codex-animus | (all) | `high.codex` |',
+      '| 1 | claude | `fable`: the Fable weekly window plus session | `high.fable` |',
+      '| 2 | codex | (all) | `high.codex` |',
       '| 3 | cursor | (all) | `high.cursor` |',
-      '| 4 | claude, claude-work, claude-animus | (all) | `high.opus` |',
+      '| 4 | claude | (all) | `high.opus` |',
       '| 5 | grok | (all) | `high.grok` |',
       '| 6 | agy | (all) | `high.agy` |'
     ]) expect(route).toContain(row);
-    expect(route).toMatch(/except the windows another entry of the same provider matches/);
+    expect(route).toMatch(/except the windows another entry of the same driver matches/);
     expect(route).toMatch(/every gating window is under 90% used; at 90% it pops down/);
-    expect(route).toMatch(/Ineligible, unavailable and failed providers are skipped/);
-    expect(route).toContain('between `codex` and `codex-animus` at rank 2 the same rule applies and a tie goes to `codex`');
+    expect(route).toMatch(/Ineligible, unavailable and failed accounts are skipped/);
+    expect(route).toContain('a tie goes to the account listed earlier in `accounts` order in `routes.json`');
     expect(route).toMatch(/both `route` and `route --high` print `<line> <provider id>`/);
     expect(route).toMatch(/`claude-work` means launching claude with `CLAUDE_CONFIG_DIR` set to `DANDELION_CLAUDE_WORK_CONFIG_DIR` \(default `~\/\.claude-work`\)/);
   });
@@ -1114,7 +1129,7 @@ describe('main', () => {
     const route = readme.split('## Route')[1].split('## ')[0];
     const [trip] = route.split('\n\n').filter((paragraph) => paragraph.startsWith('The trip:'));
     expect(trip).toMatch(/before both rules, route skips every tripped account/);
-    expect(trip).toMatch(/rolling windows \(claude, claude-work and claude-animus session, kimi 5h, codex and codex-animus 5h, agy 5h \(Claude\+GPT · 5h, Gemini · 5h\)\) is 90% used or more; 90% itself trips/);
+    expect(trip).toMatch(/rolling windows \(`claude` session, `kimi` 5h, `codex` 5h, `agy` 5h \(Claude\+GPT · 5h, Gemini · 5h\)\) is 90% used or more; 90% itself trips/);
     expect(trip).toMatch(/weekly and other windows never trip/);
     expect(trip).toMatch(/ignored by rule 1 and its binding is ignored by rule 2/);
     expect(trip).toMatch(/same 90% trip `route --high` uses/);
@@ -1141,9 +1156,18 @@ describe('main', () => {
     const file = readme.split('## routes.json')[1].split('\n## ')[0];
     expect(file).toContain('To change a routed model, edit routes.json.');
     expect(file).toMatch(/real path of `src\/main\.ts` after following symlinks, never from the working directory/);
-    expect(file).toMatch(/"route": \{\n {4}"claude": \{ "standard": "<line>", "max": "<line>" \}/);
+    expect(file).toContain('"accounts": [');
+    expect(file).toContain('`accounts` is a required non-empty array whose order sets the tie order.');
+    for (const field of ['`id` (required)', '`driver` (required)', '`home` (optional, `claude` and `codex` only)', '`limit` (optional, not allowed on `kilo` accounts)', '`swarm` (optional boolean, default `true`)']) {
+      expect(file).toContain(field);
+    }
+    expect(file).toContain('`route` keys are the configured account ids');
+    expect(file).toContain('`limit` lives on the account entry in `accounts`');
+    expect(file).toContain('Swarm exclusion lives on accounts (`"swarm": false`); `swarm.exclude` is not allowed.');
+    expect(file).toMatch(/"route": \{\n {4}"<account id>": \{ "standard": "<line>", "max": "<line>" \}/);
     expect(file).toContain('"high": { "fable": "<line>", "codex": "<line>", "cursor": "<line>", "opus": "<line>", "grok": "<line>", "agy": "<line>" }');
     expect(file).toContain('A line is `<model>` or `<model> <effort>`: one or two words, one space apart.');
+    expect(file).toContain('`accounts[2].driver`');
     expect(file).toMatch(/print nothing on stdout, print `dandelion: routes file <path>: <what is wrong>` on stderr and exit 2, even when nothing could be routed\. Exit 1 stays reserved for `none`/);
     expect(file).toMatch(/`--once` prints its dashboard as usual, the same line on stderr, and exits 0/);
     expect(file).toMatch(/both route boxes show `routes file error`/);
@@ -1208,11 +1232,96 @@ describe('runIfMain seats', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('ships a valid routes.json with its 12 accounts in order and expected fields', () => {
+    const shippedPath = fileURLToPath(new URL('../routes.json', import.meta.url));
+    const result = openRoutes({}, shippedPath, { read: (path) => readFileSync(path, 'utf8') });
+    expect(result.fault).toBeUndefined();
+    const lines = result.lines as NonNullable<typeof result.lines>;
+    expect(lines.accounts.map(({ id }) => id)).toEqual([
+      'claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'
+    ]);
+    expect(lines.accounts.map(({ driver }) => driver)).toEqual([
+      'claude', 'claude', 'claude', 'agy', 'kimi', 'grok', 'codex', 'codex', 'cursor', 'junie', 'hermes', 'kilo'
+    ]);
+    expect(lines.accounts.find(({ id }) => id === 'claude-animus')).toEqual({ id: 'claude-animus', driver: 'claude', home: '~/.claude-animus', limit: 75, swarm: false });
+    expect(lines.accounts.find(({ id }) => id === 'claude-work')).toEqual({ id: 'claude-work', driver: 'claude', home: '~/.claude-work', swarm: false });
+    expect(lines.accounts.find(({ id }) => id === 'codex-animus')).toMatchObject({ id: 'codex-animus', driver: 'codex', home: '~/.codex-animus', swarm: false });
+    expect(Object.values(lines.route).every((entry) => !('limit' in entry))).toBe(true);
+    expect('exclude' in (lines.swarm ?? {})).toBe(false);
+  });
+
   it('lists seats in the usage text', async () => {
     const { proc, output } = procOf(['node', MAIN, '--help'], true, true);
     await runIfMain(MAIN_URL, MAIN, routeIo, proc);
     for (const command of ['dandelion seats <N>', 'dandelion seats <N> --spread', 'dandelion seats <N> --json']) {
       expect(output()).toMatch(new RegExp(`^  ${command.replace(/[-<>]/g, '\\$&')} +\\S`, 'm'));
+    }
+  });
+
+  it('validates custom accounts in seats and hit, and rejects invalid routes JSON in hit and route', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dandelion-team-cli-'));
+    try {
+      const team = {
+        ...LINES,
+        accounts: [
+          ...LINES.accounts,
+          { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+          { id: 'codex-team', driver: 'codex', home: '~/.codex-team' },
+          { id: 'cursor-team', driver: 'cursor' },
+          { id: 'junie-team', driver: 'junie' },
+          { id: 'kilo-team', driver: 'kilo' }
+        ],
+        route: {
+          ...LINES.route,
+          'claude-team': { standard: 'model-a high', max: 'model-a max' },
+          'codex-team': { standard: 'model-i high', max: 'model-i xhigh' },
+          'cursor-team': { standard: 'model-f', max: 'model-f' },
+          'junie-team': { standard: 'model-g high', max: 'model-g high' },
+          'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' }
+        },
+        headless: { claude: { before: [], after: ['-p'], stdin: true } }
+      };
+      const teamFile = join(dir, 'team.json');
+      writeFileSync(teamFile, JSON.stringify(team));
+      const stateFile = join(dir, 'eligibility.json');
+      const blockedFile = join(dir, 'blocked.json');
+      const env = { DANDELION_ROUTES_FILE: teamFile, DANDELION_STATE_FILE: stateFile };
+
+      const seatsOk = procOf(['node', MAIN, 'seats', '2', '--held', 'claude-team=1'], false, false, env);
+      await runIfMain(MAIN_URL, MAIN, seatsIo, seatsOk.proc);
+      expect(seatsOk.errors()).toBe('');
+      expect(seatsOk.proc.exit.mock.calls.every(([code]) => code === 1)).toBe(true);
+
+      const seatsBad = procOf(['node', MAIN, 'seats', '2', '--held', 'nobody=1'], false, false, env);
+      await runIfMain(MAIN_URL, MAIN, seatsIo, seatsBad.proc);
+      expect([seatsBad.output(), seatsBad.errors(), seatsBad.proc.exit.mock.calls]).toEqual(['', 'dandelion: seats: unknown account nobody\n', [[2]]]);
+
+      const hitBad = procOf(['node', MAIN, 'hit', 'nobody'], false, false, env);
+      await runIfMain(MAIN_URL, MAIN, routeIo, hitBad.proc);
+      expect([hitBad.output(), hitBad.errors(), hitBad.proc.exit.mock.calls]).toEqual(['', 'dandelion: hit: unknown account nobody\n', [[2]]]);
+      expect(() => readFileSync(blockedFile)).toThrow();
+
+      const invalidJson = join(dir, 'invalid.json');
+      writeFileSync(invalidJson, '{broken');
+      const hitInvalid = procOf(['node', MAIN, 'hit', 'claude'], false, false, { DANDELION_ROUTES_FILE: invalidJson, DANDELION_STATE_FILE: stateFile });
+      await runIfMain(MAIN_URL, MAIN, routeIo, hitInvalid.proc);
+      expect([hitInvalid.output(), hitInvalid.errors(), hitInvalid.proc.exit.mock.calls]).toEqual(['', `dandelion: routes file ${invalidJson}: is not valid JSON\n`, [[2]]]);
+      expect(() => readFileSync(blockedFile)).toThrow();
+
+      const hitOk = procOf(['node', MAIN, 'hit', 'claude-team'], false, false, env);
+      await runIfMain(MAIN_URL, MAIN, routeIo, hitOk.proc);
+      expect([hitOk.errors(), hitOk.proc.exit.mock.calls]).toEqual(['', []]);
+      expect(JSON.parse(readFileSync(blockedFile, 'utf8'))).toHaveProperty('claude-team');
+
+      const badDriverFile = join(dir, 'bad-driver.json');
+      const badDriver = structuredClone(team);
+      (badDriver.accounts[2] as { driver: string }).driver = 'unknown';
+      writeFileSync(badDriverFile, JSON.stringify(badDriver));
+      const routeBad = procOf(['node', MAIN, 'route'], false, false, { DANDELION_ROUTES_FILE: badDriverFile, DANDELION_STATE_FILE: stateFile });
+      await runIfMain(MAIN_URL, MAIN, routeIo, routeBad.proc);
+      expect([routeBad.output(), routeBad.errors(), routeBad.proc.exit.mock.calls]).toEqual(['', `dandelion: routes file ${badDriverFile}: accounts[2].driver is not a known driver\n`, [[2]]]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
