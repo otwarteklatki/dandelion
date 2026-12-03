@@ -332,7 +332,8 @@ export function routesWarning(env: Record<string, string | undefined>): string {
 export async function runApp(io: ProbeIo, env: Record<string, string | undefined>, now: string, maxAge?: number): Promise<string> {
   const usages = await cachedUsages(io, env, { now, maxAge });
   const noColor = env['NO_COLOR'] !== undefined;
-  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(routesOf(env).lines));
+  const { lines } = routesOf(env);
+  return renderDashboard(usages, noColor, now, eligibilityOf(io, env).ineligible(), processZone(), limitsOf(lines), lines?.accounts);
 }
 
 export type CachedRouteRequest = RouteRequest & { maxAge?: number };

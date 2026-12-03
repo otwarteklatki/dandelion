@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   HIGH_CHAIN,
+  accountHold,
   dueReprobes,
   expandHome,
   formatCountdown,
@@ -157,6 +158,31 @@ describe('limitsOf', () => {
     expect(limitsOf(CAPPED)).toEqual({ 'claude-animus': 75, agy: 95 });
     expect(limitsOf(LINES)).toEqual({});
     expect(limitsOf(undefined)).toEqual({});
+  });
+});
+
+describe('accountHold', () => {
+  const NOW = '2026-09-14T11:00:00.000Z';
+  const RESET = '2026-09-20T00:00:00.000Z';
+
+  it('ignores off-route cursor api windows by configured driver and skips kilo accounts', () => {
+    const apiOver = (id: string) => ({
+      id,
+      status: 'ok',
+      windows: [
+        { label: 'total', kind: 'weekly' as const, usedPct: 10, resetsAt: RESET },
+        { label: 'api', kind: 'weekly' as const, usedPct: 90, resetsAt: RESET }
+      ]
+    });
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 }, 'cursor')).toBeUndefined();
+    expect(accountHold(apiOver('cursor-team'), NOW, { 'cursor-team': 80 }, 'cursor')).toBeUndefined();
+    expect(accountHold({ id: 'cursor-team', status: 'ok', windows: [{ label: 'api', kind: 'rolling', usedPct: 95, resetsAt: RESET }] }, NOW, {}, 'cursor')).toBeUndefined();
+    expect(accountHold({ id: 'cursor-team', status: 'ok', windows: [{ label: 'total', kind: 'weekly', usedPct: 80, resetsAt: RESET }] }, NOW, { 'cursor-team': 80 }, 'cursor')).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 }, 'claude')).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold({ id: 'kilo-team', status: 'ok', windows: [{ label: '5h', kind: 'rolling', usedPct: 95, resetsAt: RESET }] }, NOW, {}, 'kilo')).toBeUndefined();
+    expect(accountHold(apiOver('cursor'), NOW, { cursor: 80 })).toBeUndefined();
+    expect(accountHold(apiOver('claude-team'), NOW, { 'claude-team': 80 })).toEqual({ kind: 'limited', backAt: RESET });
+    expect(accountHold({ id: 'cursor', status: 'ok', windows: [] }, NOW, { cursor: 80 }, 'cursor')).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 export type WindowKind = 'rolling' | 'weekly' | 'other';
 
-type Driver = 'claude' | 'codex' | 'agy' | 'kimi' | 'grok' | 'cursor' | 'junie' | 'hermes' | 'kilo';
+export type Driver = 'claude' | 'codex' | 'agy' | 'kimi' | 'grok' | 'cursor' | 'junie' | 'hermes' | 'kilo';
 
 export type AccountConfig = {
   id: string;
@@ -214,20 +214,31 @@ function ownNumber(counts: Counts, id: string): number | undefined {
 
 type AccountHold = { kind: 'limited' | 'tripped'; backAt?: string };
 
-function limitHold(usage: RoutableUsage, limit: number, nowMs: number): AccountHold | undefined {
-  const [held] = heldBack(usage.id, windowsAtLimit(usage, limit), nowMs);
+function limitHold(id: string, windows: RoutableWindow[], limit: number, nowMs: number): AccountHold | undefined {
+  const [held] = heldBack(id, windowsAtLimit({ windows }, limit), nowMs);
   return held === undefined ? undefined : { kind: 'limited', backAt: held.backAt };
 }
 
-function tripHold(usage: RoutableUsage, nowMs: number): AccountHold | undefined {
-  const [held] = heldBack(usage.id, trippingWindows(usage), nowMs);
+function tripHold(id: string, windows: RoutableWindow[], nowMs: number): AccountHold | undefined {
+  const [held] = heldBack(id, trippingWindows({ windows }), nowMs);
   return held === undefined ? undefined : { kind: 'tripped', backAt: held.backAt };
 }
 
-export function accountHold(usage: RoutableUsage, now: string, limits: Limits): AccountHold | undefined {
+function holdDriver(id: string, driver: Driver | undefined): Driver | undefined {
+  if (driver !== undefined) return driver;
+  return isDriver(id) ? id : undefined;
+}
+
+function holdWindows(usage: RoutableUsage, driver: Driver | undefined): RoutableWindow[] {
+  if (driver === 'kilo') return [];
+  return driver === undefined ? usage.windows : onRoute(driver, usage.windows);
+}
+
+export function accountHold(usage: RoutableUsage, now: string, limits: Limits, driver?: Driver): AccountHold | undefined {
   if (!isRoutable(usage)) return undefined;
+  const windows = holdWindows(usage, holdDriver(usage.id, driver));
   const nowMs = Date.parse(now);
-  return limitHold(usage, ownNumber(limits, usage.id) ?? Infinity, nowMs) ?? tripHold(usage, nowMs);
+  return limitHold(usage.id, windows, ownNumber(limits, usage.id) ?? Infinity, nowMs) ?? tripHold(usage.id, windows, nowMs);
 }
 
 function isAvailable(id: string, all: Candidate[], kiloIds: string[]): boolean {

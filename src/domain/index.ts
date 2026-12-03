@@ -47,6 +47,7 @@ export {
   type AccountConfig,
   type ChainSkip,
   type ChainWin,
+  type Driver,
   type HeadlessTemplate,
   type HighDecision,
   type Limits,

@@ -27,6 +27,7 @@ import {
   clockTime,
   cutCells,
   dim,
+  driverOf,
   fitToWidth,
   renderCompactRow,
   padCells,
@@ -162,7 +163,7 @@ function statusOf(view: LiveView, slot: LiveSlot): ClaudeStatus | undefined {
 
 function slotMarks(view: LiveView, slot: LiveSlot, index: number): PanelMarks {
   const caption = view.flash?.index === index ? view.flash.message : undefined;
-  return { selected: view.selected === index, ineligible: view.ineligible.includes(slot.id), hidden: isHidden(view, slot), zone: view.zone, caption, absoluteZone: absoluteZoneOf(view), width: widthOf(view), status: statusOf(view, slot), samples: samplesOf(view, slot), limits: limitsOf(view.routes.lines) };
+  return { selected: view.selected === index, ineligible: view.ineligible.includes(slot.id), hidden: isHidden(view, slot), zone: view.zone, caption, absoluteZone: absoluteZoneOf(view), width: widthOf(view), status: statusOf(view, slot), samples: samplesOf(view, slot), limits: limitsOf(view.routes.lines), driver: driverOf(view.routes.lines?.accounts, slot.id) };
 }
 
 function settledMarks(slot: LiveSlot, usage: ProviderUsage, spinner: number, now: string, marks: PanelMarks): PanelMarks {

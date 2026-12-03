@@ -1,4 +1,4 @@
-import { accountHold, elapsedFraction, formatCountdown, formatResetAt, isStale, printable, projectFull, usageClass, type Balance, type ClaudeStatus, type HistorySample, type Limits, type ProviderUsage, type UsageWindow } from '../domain/index.ts';
+import { accountHold, elapsedFraction, formatCountdown, formatResetAt, isStale, printable, projectFull, usageClass, type AccountConfig, type Balance, type ClaudeStatus, type Driver, type HistorySample, type Limits, type ProviderUsage, type UsageWindow } from '../domain/index.ts';
 
 export const WIDTH = 72;
 const GAUGE_CELLS = 20;
@@ -26,7 +26,7 @@ const SPARK_MIN_SAMPLES = 2;
 const SPARK_BLOCKS = [...'▁▂▃▄▅▆▇█'];
 const SPARK_ASCII = [...'_.-=#'];
 
-export type PanelMarks = { selected: boolean; ineligible: boolean; hidden?: boolean; zone?: string; tripped?: string; caption?: string; fixable?: boolean; age?: string; spinner?: string; absoluteZone?: string; width?: number; status?: ClaudeStatus; samples?: HistorySample[]; limits?: Limits };
+export type PanelMarks = { selected: boolean; ineligible: boolean; hidden?: boolean; zone?: string; tripped?: string; caption?: string; fixable?: boolean; age?: string; spinner?: string; absoluteZone?: string; width?: number; status?: ClaudeStatus; samples?: HistorySample[]; limits?: Limits; driver?: Driver };
 
 export type Layout = { width: number; label: number; gauge: number };
 
@@ -207,8 +207,12 @@ function trippedLabel({ flag, backAt }: HeldFlag, now: string, zone: string): st
   return backAt === undefined ? flag : `${flag} · back ${formatResetAt(backAt, now, zone)}`;
 }
 
+export function driverOf(accounts: readonly AccountConfig[] | undefined, id: string): Driver | undefined {
+  return accounts?.find((account) => account.id === id)?.driver;
+}
+
 function heldOf(usage: OkUsage, now: string, marks: PanelMarks): HeldFlag | undefined {
-  const held = accountHold(usage, now, marks.limits ?? {});
+  const held = accountHold(usage, now, marks.limits ?? {}, marks.driver);
   return held === undefined ? undefined : { flag: held.kind === 'limited' ? LIMITED : TRIPPED, backAt: held.backAt };
 }
 
@@ -477,8 +481,8 @@ export function renderPanel(usage: ProviderUsage, noColor: boolean, now: string,
   }
 }
 
-export function renderDashboard(usages: ProviderUsage[], noColor: boolean, now: string, ineligible: string[], zone: string, limits: Limits): string {
-  const panels = usages.map((usage) => renderPanel(usage, noColor, now, { selected: false, ineligible: ineligible.includes(usage.id), zone, limits }));
+export function renderDashboard(usages: ProviderUsage[], noColor: boolean, now: string, ineligible: string[], zone: string, limits: Limits, accounts?: readonly AccountConfig[]): string {
+  const panels = usages.map((usage) => renderPanel(usage, noColor, now, { selected: false, ineligible: ineligible.includes(usage.id), zone, limits, driver: driverOf(accounts, usage.id) }));
   return [renderBanner(now, zone, noColor), ...panels].join('\n');
 }
 

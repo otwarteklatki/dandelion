@@ -2030,6 +2030,36 @@ describe('tripped badge', () => {
     expect(once(usage, true)).toBe('claude');
   });
 
+  it('ignores cursor api when calculating the limited badge', () => {
+    const cursorUsage = (id: string, totalPct: number, apiPct: number): ProviderUsage => ({
+      id,
+      displayName: id,
+      windows: [
+        { label: 'total', kind: 'weekly', usedPct: totalPct, resetsAt: RESET_AT },
+        { label: 'api', kind: 'weekly', usedPct: apiPct, resetsAt: RESET_AT }
+      ],
+      fetchedAt: NOW,
+      status: 'ok'
+    });
+    const cursor = cursorUsage('cursor', 10, 80);
+    expect(renderDashboard([cursor], true, NOW, [], 'UTC', { cursor: 75 }).split('\n')[2]).toBe('cursor');
+    expect(renderDashboard([cursor], true, NOW, [], 'UTC', { cursor: 75 }, LINES.accounts).split('\n')[2]).toBe('cursor');
+    const capped: RouteLines = {
+      ...LINES,
+      accounts: [
+        ...LINES.accounts.map((account) => (account.id === 'cursor' ? { ...account, limit: 75 } : account)),
+        { id: 'cursor-team', driver: 'cursor', limit: 75 }
+      ],
+      route: { ...LINES.route, 'cursor-team': { standard: 'model-f', max: 'model-f' } }
+    };
+    const team = cursorUsage('cursor-team', 10, 80);
+    expect(renderDashboard([team], true, NOW, [], 'UTC', { 'cursor-team': 75 }, capped.accounts).split('\n')[2]).toBe('cursor-team');
+    expect(renderDashboard([cursorUsage('cursor-team', 80, 10)], true, NOW, [], 'UTC', { 'cursor-team': 75 }, capped.accounts).split('\n')[2]).toContain('limited · back');
+    const frameLines = renderLiveFrame({ slots: [{ id: 'cursor', usage: cursor }, { id: 'cursor-team', usage: team }], spinner: 0, refreshing: false, footer: false, ineligible: [], zone: 'UTC', routes: { lines: capped } }, true, NOW).split('\n');
+    const headers = frameLines.flatMap((line, index) => (frameLines[index - 1] === '='.repeat(72) ? [line] : []));
+    expect(headers).toEqual(['cursor', 'cursor-team']);
+  });
+
   it('shows limited ahead of tripped when both apply', () => {
     const usage = claude(session(92, RESET_AT));
     expect(renderDashboard([usage], true, NOW, [], 'UTC', { claude: 75 }).split('\n')[2]).toContain('limited · back');
