@@ -1,4 +1,4 @@
-import { withReset, type Balance, type CommandRunner, type FileReader, type Fix, type ProviderUsage, type RunFailure, type UsageWindow, type WindowKind } from '../domain/index.ts';
+import { expandHome, withReset, type Balance, type CommandRunner, type FileReader, type Fix, type ProviderUsage, type RunFailure, type UsageWindow, type WindowKind } from '../domain/index.ts';
 
 export type { CommandRunner, CommandRunnerResult, RunFailure } from '../domain/index.ts';
 
@@ -8,7 +8,7 @@ export type ReadWindow = { label: string; kind: WindowKind; usedPct: number; res
 
 export type Reading = { windows: ReadWindow[]; balance?: Balance };
 
-type RequiredDirectory = { path: string; missingReason: string; missingFix: Fix };
+export type RequiredDirectory = { path: string; envVar?: string; missingReason: string; missingFix: Fix };
 
 export type CliProbe = {
   id: string;
@@ -83,8 +83,20 @@ async function runProbe(runner: CommandRunner, probe: CliProbe, now: string): Pr
   return { ...usage, ...reading, windows: reading.windows.map(usageWindow), status: 'ok' };
 }
 
-export async function probeCli({ runner, reader }: CliIo, probe: CliProbe, now: string): Promise<ProviderUsage> {
-  const required = probe.requiresDirectory;
-  if (required === undefined || (await reader.isDirectory(required.path))) return runProbe(runner, probe, now);
-  return { id: probe.id, displayName: probe.id, planLabel: probe.planLabel, windows: [], fetchedAt: now, status: 'unavailable', reason: required.missingReason, fix: required.missingFix };
+function withDirEnv(base: Record<string, string> | undefined, envVar: string | undefined, path: string): Record<string, string> | undefined {
+  return envVar === undefined ? base : { ...base, [envVar]: path };
+}
+
+function withFixEnv(fix: Fix, envVar: string | undefined, path: string): Fix {
+  return envVar === undefined ? fix : { ...fix, env: { ...fix.env, [envVar]: path } };
+}
+
+async function runWithDirectory({ runner, reader }: CliIo, probe: CliProbe, required: RequiredDirectory, now: string): Promise<ProviderUsage> {
+  const path = expandHome(required.path, reader.homeDir());
+  if (await reader.isDirectory(path)) return runProbe(runner, { ...probe, env: withDirEnv(probe.env, required.envVar, path) }, now);
+  return { id: probe.id, displayName: probe.id, planLabel: probe.planLabel, windows: [], fetchedAt: now, status: 'unavailable', reason: required.missingReason, fix: withFixEnv(required.missingFix, required.envVar, path) };
+}
+
+export async function probeCli(io: CliIo, probe: CliProbe, now: string): Promise<ProviderUsage> {
+  return probe.requiresDirectory === undefined ? runProbe(io.runner, probe, now) : runWithDirectory(io, probe, probe.requiresDirectory, now);
 }

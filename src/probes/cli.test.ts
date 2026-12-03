@@ -62,6 +62,22 @@ describe('probeCli', () => {
     expect(checked).toEqual(['/work']);
   });
 
+  it('expands ~/ on a required directory and applies envVar to the command and missing fix', async () => {
+    const checked: string[] = [];
+    const calls: unknown[][] = [];
+    const runner: CommandRunner = { run: async (...call) => (calls.push(call), { stdout: 'weekly', stderr: '' }) };
+    const missingReader = { ...NO_DIRECTORIES, isDirectory: async (path: string) => (checked.push(path), false) };
+    const spec = probeWith({ id: 'claude-team', command: 'claude', requiresDirectory: { path: '~/.claude-team', envVar: 'CLAUDE_CONFIG_DIR', missingReason: 'missing', missingFix: { command: 'claude', args: [] } } });
+    const missing = await probeCli({ runner, reader: missingReader }, spec, 'now');
+    expect(missing).toMatchObject({ status: 'unavailable', reason: 'missing', fix: { command: 'claude', args: [], env: { CLAUDE_CONFIG_DIR: '/home/tester/.claude-team' } } });
+    expect(calls).toEqual([]);
+    const presentReader = { ...NO_DIRECTORIES, isDirectory: async (path: string) => (checked.push(path), path === '/home/tester/.claude-team') };
+    const ok = await probeCli({ runner, reader: presentReader }, spec, 'now');
+    expect(ok).toMatchObject({ status: 'ok', id: 'claude-team', displayName: 'claude-team' });
+    expect(calls).toEqual([['claude', ['-p', '/usage'], 60000, { CLAUDE_CONFIG_DIR: '/home/tester/.claude-team' }]]);
+    expect(checked).toEqual(['/home/tester/.claude-team', '/home/tester/.claude-team']);
+  });
+
   it('returns read windows with the plan label', async () => {
     const res = await probeCli(ioWith({ stdout: 'weekly', stderr: '' }), probe, 'now');
     expect(res).toStrictEqual({

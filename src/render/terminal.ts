@@ -412,13 +412,13 @@ function captionLine(usage: ProviderUsage, marks: PanelMarks): string {
 type OkUsage = Extract<ProviderUsage, { status: 'ok' }>;
 type FailedUsage = Exclude<ProviderUsage, OkUsage>;
 
-function panelBalance(usage: OkUsage): Balance | undefined {
+function panelBalance(usage: OkUsage, driver: Driver | undefined): Balance | undefined {
   const { balance } = usage;
-  return usage.id === 'kilo' && balance !== undefined ? { amount: balance.amount, currency: balance.currency } : balance;
+  return driver === 'kilo' && balance !== undefined ? { amount: balance.amount, currency: balance.currency } : balance;
 }
 
-function panelBody(usage: OkUsage, noColor: boolean, row: (window: UsageWindow, slot: number) => string, paint: (text: string, usedPct: number) => string, layout: Layout): string[] {
-  if (usage.windows.length === 0) return [usage.note ?? balanceLine(panelBalance(usage), noColor, paint, layout)];
+function panelBody(usage: OkUsage, noColor: boolean, row: (window: UsageWindow, slot: number) => string, paint: (text: string, usedPct: number) => string, layout: Layout, driver: Driver | undefined): string[] {
+  if (usage.windows.length === 0) return [usage.note ?? balanceLine(panelBalance(usage, driver), noColor, paint, layout)];
   return usage.windows.map(row);
 }
 
@@ -433,7 +433,7 @@ function snapshotLines(usage: OkUsage, now: string): string[] {
 
 function plainRows(usage: OkUsage, noColor: boolean, now: string, marks: PanelMarks): string[] {
   const layout = layoutOf(marks.width);
-  return panelBody(usage, noColor, (window) => rowWith(window, noColor, now, String, String, marks.absoluteZone, layout), (text) => text, layout);
+  return panelBody(usage, noColor, (window) => rowWith(window, noColor, now, String, String, marks.absoluteZone, layout), (text) => text, layout, marks.driver);
 }
 
 function renderPanelStale(usage: OkUsage, noColor: boolean, now: string, marks: PanelMarks): string {
@@ -451,7 +451,7 @@ function renderPanelFresh(usage: OkUsage, noColor: boolean, now: string, plain: 
     markedRule(marks, noColor),
     headerLine(usage.displayName, marks, flagTag(marks, noColor)),
     ...statusRows(marks, noColor),
-    ...panelBody(usage, noColor, (window, slot) => pacedRow(window, slot, noColor, now, marks), usageStyle(noColor), layoutOf(marks.width)),
+    ...panelBody(usage, noColor, (window, slot) => pacedRow(window, slot, noColor, now, marks), usageStyle(noColor), layoutOf(marks.width), marks.driver),
     ...snapshotLines(usage, now).map((line) => dim(line, noColor)),
     dim(captionLine(usage, marks), noColor)
   ].join('\n');

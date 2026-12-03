@@ -5,7 +5,7 @@ import { probeCli } from './cli.ts';
 const NOW = '2026-09-13T10:00:00.000Z';
 const NO_DIRECTORIES = { homeDir: () => '/home/tester', read: async () => undefined, isDirectory: async () => false };
 async function windowsOf(stdout: string) {
-  const usage = await probeCli({ runner: { run: async () => ({ stdout, stderr: '' }) }, reader: NO_DIRECTORIES }, agyProbe, NOW);
+  const usage = await probeCli({ runner: { run: async () => ({ stdout, stderr: '' }) }, reader: NO_DIRECTORIES }, agyProbe(), NOW);
   return usage.windows;
 }
 
@@ -13,7 +13,8 @@ const VALID = 'Gemini Models\tWeekly Limit Remaining\t40%\t2026-09-20T17:13:45Z'
 
 describe('agyProbe', () => {
   it('runs agy -p /usage with a 60 second timeout and the agy plan', () => {
-    expect(agyProbe).toMatchObject({ id: 'agy', planLabel: 'agy', args: ['-p', '/usage'], timeoutMs: 60000 });
+    expect(agyProbe()).toMatchObject({ id: 'agy', command: 'agy', planLabel: 'agy', args: ['-p', '/usage'], timeoutMs: 60000 });
+    expect(agyProbe('agy-team')).toMatchObject({ id: 'agy-team', command: 'agy', planLabel: 'agy' });
   });
 
   it('maps rows to windows with used percent and reset instant', async () => {

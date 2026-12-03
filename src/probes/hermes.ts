@@ -122,8 +122,8 @@ async function readHermes(io: HermesIo, env: Env, now: string): Promise<AccountU
   return usageOf(successBody(outcome, 'hermes account request', REQUEST_TIMEOUT_MS));
 }
 
-export async function probeHermes(io: HermesIo, env: Env, now: string): Promise<ProviderUsage> {
-  const usage = { id: 'hermes', displayName: 'hermes', fetchedAt: now };
+export async function probeHermes(io: HermesIo, env: Env, now: string, id = 'hermes'): Promise<ProviderUsage> {
+  const usage = { id, displayName: id, fetchedAt: now };
   try {
     return { ...usage, ...(await readHermes(io, env, now)), status: 'ok' };
   } catch (error) {

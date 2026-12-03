@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { FileReader } from '../domain/index.ts';
-import { claudeProbe, claudeWorkProbe } from './claude.ts';
+import { claudeProbe } from './claude.ts';
 import { probeCli } from './cli.ts';
 
 const WORK_TRANSCRIPT = [
@@ -33,21 +33,24 @@ const TRANSCRIPT = [
 ].join('\n');
 
 async function windowsOf(stdout: string) {
-  const usage = await probeCli({ runner: { run: async () => ({ stdout, stderr: '' }) }, reader: readerWith([]).reader }, claudeProbe, NOW);
+  const usage = await probeCli({ runner: { run: async () => ({ stdout, stderr: '' }) }, reader: readerWith([]).reader }, claudeProbe(), NOW);
   return usage.windows;
 }
 
 async function weeklyResetsAt(reset: string, now = NOW): Promise<string | undefined> {
-  const usage = await probeCli({ runner: { run: async () => ({ stdout: `Current week (all models): 50% used · resets ${reset}`, stderr: '' }) }, reader: readerWith([]).reader }, claudeProbe, now);
+  const usage = await probeCli({ runner: { run: async () => ({ stdout: `Current week (all models): 50% used · resets ${reset}`, stderr: '' }) }, reader: readerWith([]).reader }, claudeProbe(), now);
   return usage.windows[0].resetsAt;
 }
 
 describe('claudeProbe', () => {
-  it('runs claude -p /usage with a 90 second timeout, the personal plan and no config dir override', async () => {
-    expect(claudeProbe).toMatchObject({ id: 'claude', planLabel: 'claude · personal', args: ['-p', '/usage'], timeoutMs: 90000 });
+  it('runs claude -p /usage with a 90 second timeout, the claude plan label and no config dir override', async () => {
+    const probe = claudeProbe();
+    expect(probe).toMatchObject({ id: 'claude', command: 'claude', planLabel: 'claude', args: ['-p', '/usage'], timeoutMs: 90000 });
+    expect(probe).not.toHaveProperty('env');
+    expect(probe).not.toHaveProperty('requiresDirectory');
     const calls: unknown[][] = [];
     const { reader, checked } = readerWith([]);
-    await probeCli({ runner: { run: async (...call) => (calls.push(call), { stdout: TRANSCRIPT, stderr: '' }) }, reader }, claudeProbe, NOW);
+    await probeCli({ runner: { run: async (...call) => (calls.push(call), { stdout: TRANSCRIPT, stderr: '' }) }, reader }, probe, NOW);
     expect(calls).toEqual([['claude', ['-p', '/usage'], 90000, undefined]]);
     expect(checked).toEqual([]);
   });
@@ -142,19 +145,19 @@ describe('claudeProbe', () => {
   });
 });
 
-describe('claudeWorkProbe', () => {
-  it('runs claude -p /usage with CLAUDE_CONFIG_DIR set to the configured work dir and reads its windows', async () => {
+describe('claudeProbe with a custom home', () => {
+  it('runs claude -p /usage with CLAUDE_CONFIG_DIR set to the configured dir and reads its windows', async () => {
     const { reader, checked } = readerWith(['/work']);
     const calls: unknown[][] = [];
-    const probe = claudeWorkProbe({ DANDELION_CLAUDE_WORK_CONFIG_DIR: '/work' }, '/home/tester');
-    expect(probe).toMatchObject({ id: 'claude-work', command: 'claude', planLabel: 'claude · work', args: ['-p', '/usage'], timeoutMs: 90000, env: { CLAUDE_CONFIG_DIR: '/work' } });
+    const probe = claudeProbe('claude-team', '/work');
+    expect(probe).toMatchObject({ id: 'claude-team', command: 'claude', planLabel: 'claude', args: ['-p', '/usage'], timeoutMs: 90000 });
     const usage = await probeCli({ runner: { run: async (...call) => (calls.push(call), { stdout: WORK_TRANSCRIPT, stderr: '' }) }, reader }, probe, NOW);
     expect(checked).toEqual(['/work']);
     expect(calls).toEqual([['claude', ['-p', '/usage'], 90000, { CLAUDE_CONFIG_DIR: '/work' }]]);
     expect(usage).toStrictEqual({
-      id: 'claude-work',
-      displayName: 'claude-work',
-      planLabel: 'claude · work',
+      id: 'claude-team',
+      displayName: 'claude-team',
+      planLabel: 'claude',
       fetchedAt: NOW,
       status: 'ok',
       windows: [
@@ -165,43 +168,41 @@ describe('claudeWorkProbe', () => {
     });
   });
 
-  it.each([
-    ['unset', {}],
-    ['empty', { DANDELION_CLAUDE_WORK_CONFIG_DIR: '' }]
-  ])('defaults the work dir to ~/.claude-work when the env var is %s', async (_case, env) => {
-    const { reader, checked } = readerWith(['/home/tester/.claude-work']);
-    const probe = claudeWorkProbe(env, '/home/tester');
-    expect(probe).toMatchObject({ env: { CLAUDE_CONFIG_DIR: '/home/tester/.claude-work' } });
-    await probeCli({ runner: { run: async () => ({ stdout: WORK_TRANSCRIPT, stderr: '' }) }, reader }, probe, NOW);
-    expect(checked).toEqual(['/home/tester/.claude-work']);
+  it('expands ~/ when probing a configured home', async () => {
+    const { reader, checked } = readerWith(['/home/tester/.claude-team']);
+    const calls: unknown[][] = [];
+    await probeCli({ runner: { run: async (...call) => (calls.push(call), { stdout: WORK_TRANSCRIPT, stderr: '' }) }, reader }, claudeProbe('claude-team', '~/.claude-team'), NOW);
+    expect(checked).toEqual(['/home/tester/.claude-team']);
+    expect(calls).toEqual([['claude', ['-p', '/usage'], 90000, { CLAUDE_CONFIG_DIR: '/home/tester/.claude-team' }]]);
   });
 
-  it('leaves the personal probe without a config dir override or requirement', () => {
-    claudeWorkProbe({ DANDELION_CLAUDE_WORK_CONFIG_DIR: '/work' }, '/home/tester');
-    expect(claudeProbe).not.toHaveProperty('env');
-    expect(claudeProbe).not.toHaveProperty('command');
-    expect(claudeProbe).not.toHaveProperty('requiresDirectory');
+  it('leaves an account without home without a config dir override or requirement', () => {
+    claudeProbe('claude-team', '/work');
+    const plain = claudeProbe('claude-alt');
+    expect(plain).toMatchObject({ id: 'claude-alt', command: 'claude', planLabel: 'claude' });
+    expect(plain).not.toHaveProperty('env');
+    expect(plain).not.toHaveProperty('requiresDirectory');
   });
 });
 
-describe('claudeWorkProbe without its config dir', () => {
+describe('claudeProbe without its config dir', () => {
   it.each([
-    ['a configured dir that is not a directory', { DANDELION_CLAUDE_WORK_CONFIG_DIR: '/no-such-dir' }, '/no-such-dir'],
-    ['no default dir', {}, '/home/tester/.claude-work']
-  ])('is the dim work panel that says how to log in for %s, without running claude', async (_case, env, dir) => {
+    ['an absolute path', '/no-such-dir', '/no-such-dir'],
+    ['a ~/ path', '~/.claude-team', '/home/tester/.claude-team']
+  ])('is unavailable with home as written and expanded fix for %s, without running claude', async (_case, home, expanded) => {
     const calls: unknown[][] = [];
     const runner = { run: async (...call: unknown[]) => (calls.push(call), { stdout: WORK_TRANSCRIPT, stderr: '' }) };
-    const usage = await probeCli({ runner, reader: readerWith([]).reader }, claudeWorkProbe(env, '/home/tester'), NOW);
+    const usage = await probeCli({ runner, reader: readerWith([]).reader }, claudeProbe('claude-team', home), NOW);
     expect(calls).toEqual([]);
     expect(usage).toStrictEqual({
-      id: 'claude-work',
-      displayName: 'claude-work',
-      planLabel: 'claude · work',
+      id: 'claude-team',
+      displayName: 'claude-team',
+      planLabel: 'claude',
       windows: [],
       fetchedAt: NOW,
       status: 'unavailable',
-      reason: 'no work claude config — log in with CLAUDE_CONFIG_DIR=~/.claude-work claude',
-      fix: { command: 'claude', args: [], env: { CLAUDE_CONFIG_DIR: dir } }
+      reason: `no claude config — CLAUDE_CONFIG_DIR=${home} claude`,
+      fix: { command: 'claude', args: [], env: { CLAUDE_CONFIG_DIR: expanded } }
     });
   });
 });

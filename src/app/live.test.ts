@@ -2849,3 +2849,24 @@ describe('foreground command', () => {
     expect(session.handlersFor('SIGHUP')).toHaveLength(0);
   });
 });
+
+describe('empty probe list on bad routes file', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date(START));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('ignores g and every navigation/action key without crashing when there are no probes', async () => {
+    const session = startSession({ ids: [], routes: { fault: { path: '/bad.json', problem: 'is not valid JSON' } } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.lastFrame()).toContain('routes file error');
+    for (const key of ['j', 'k', ' ', 'x', 'h', 'H', 'g', 'R', 'c', 'l', 's']) session.press(key);
+    expect(session.lastFrame()).not.toContain('usage over time');
+    session.press('q');
+    expect(await session.finished).toBe(0);
+  });
+});

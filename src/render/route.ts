@@ -11,6 +11,7 @@ import {
   routeLine,
   seatsDecision,
   usageClass,
+  type AccountConfig,
   type Block,
   type ChainSkip,
   type ChainWin,
@@ -279,4 +280,17 @@ export function renderSeats(lines: RouteLines, usages: ProviderUsage[], ineligib
   const decision = seatsDecision(lines, usages, request, ineligible, request.now, nextLocalMidnight(request.zone, request.now), request.blocked);
   const out = request.json ? seatsJson(decision, request) : seatsText(decision, request);
   return { out, err: '', code: decision.seats.length === 0 ? 1 : 0 };
+}
+
+function accountJsonEntry({ id, driver, home, limit, swarm }: AccountConfig): Record<string, unknown> {
+  return { id, driver, home: home ?? null, limit: limit ?? null, swarm: swarm ?? true };
+}
+
+function accountTextLine({ id, driver, home }: AccountConfig): string {
+  return home === undefined ? `${id} ${driver}` : `${id} ${driver} ${home}`;
+}
+
+export function renderAccounts(accounts: readonly AccountConfig[], json: boolean): RouteOutput {
+  const out = json ? `${JSON.stringify({ accounts: accounts.map(accountJsonEntry) })}\n` : `${accounts.map(accountTextLine).join('\n')}\n`;
+  return { out, err: '', code: 0 };
 }

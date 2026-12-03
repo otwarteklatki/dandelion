@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
 
 const NPM = join(dirname(process.execPath), 'npm');
 const MAIN = fileURLToPath(new URL('./main.ts', import.meta.url));
@@ -25,13 +25,13 @@ require('node:fs').writeFileSync(require('node:path').join(__dirname, 'kimi.pid'
 setInterval(() => {}, 1000);
 `;
 const OTHER_PANELS = [
-  /\nclaude\nweekly +#+-* +86%( ↻ \S+)?\nclaude · personal · claude · \d+h\d+m ago\n/,
-  /\nclaude-work\nweekly +#+-* +86%( ↻ \S+)?\nclaude · work · claude-work · \d+h\d+m ago\n/,
+  /\nclaude\nweekly +#+-* +86%( ↻ \S+)?\nclaude · claude · \d+h\d+m ago\n/,
+  /\nclaude-work\nweekly +#+-* +86%( ↻ \S+)?\nclaude · claude-work · \d+h\d+m ago\n/,
   /\nagy\nGemini · weekly +-+ +0%( ↻ \S+)?\nagy · agy · \d+h\d+m ago\n/,
   /\nkimi\nkimi web exited without printing a token\nkimi code · kimi · \d+h\d+m ago\n/,
   /\ngrok\nno grok billing snapshot — run grok once\ngrok · grok · \d+h\d+m ago · x fix\n/,
   /\ncodex\napi-key billing · no usage windows\ncodex · codex · \d+h\d+m ago\n/,
-  /\ncodex-animus\nno animus codex home — CODEX_HOME=~\/.codex-animus codex login\ncodex · animus · codex-animus · \d+h\d+m ago · x fix\n/,
+  /\ncodex-animus\nno codex home — CODEX_HOME=~\/.codex-animus codex login\ncodex · codex-animus · \d+h\d+m ago · x fix\n/,
   /\ncursor\nno cursor auth — run cursor-agent login\ncursor · cursor · \d+h\d+m ago · x fix\n/
 ];
 const KILO_PENDING = /\nkilo\n\S probing…$/;
@@ -69,6 +69,7 @@ function appEnv(pathDir: string): NodeJS.ProcessEnv {
   symlinkSync('/bin/sh', join(bin, 'sh'));
   symlinkSync('/usr/bin/stty', join(bin, 'stty'));
   const grokHome = tempDir();
+  mkdirSync(join(grokHome, '.claude-work'));
   const inherited = { ...process.env };
   delete inherited.DANDELION_KILO_REFERENCE;
   delete inherited.DANDELION_KIMI_PORT;
@@ -76,15 +77,13 @@ function appEnv(pathDir: string): NodeJS.ProcessEnv {
   delete inherited.CLAUDE_CONFIG_DIR;
   return {
     ...inherited,
+    HOME: grokHome,
     PATH: `${pathDir}:${bin}`,
     SHELL: '/bin/sh',
     NO_COLOR: '1',
     DANDELION_REFRESH_SECONDS: '1',
     DANDELION_KIMI_HOME: grokHome,
     DANDELION_GROK_HOME: grokHome,
-    DANDELION_CLAUDE_WORK_CONFIG_DIR: grokHome,
-    DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: join(grokHome, 'no-animus'),
-    DANDELION_CODEX_ANIMUS_HOME: join(grokHome, 'no-animus'),
     DANDELION_CLAUDE_STATUS_URL: 'http://127.0.0.1:1/status.json',
     DANDELION_OPENAI_STATUS_URL: 'http://127.0.0.1:1/status.json',
     DANDELION_CURSOR_STATUS_URL: 'http://127.0.0.1:1/status.json',

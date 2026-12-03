@@ -11,6 +11,7 @@ import {
   summariseFleet,
   type Block,
   type ClaudeStatus,
+  type Driver,
   type History,
   type HistorySample,
   type ProviderUsage,
@@ -53,7 +54,6 @@ const NO_SUBSCRIPTION = 'no subscription available';
 const PROBING = 'probing…';
 const ROUTES_FILE_ERROR = 'routes file error';
 const FALLBACK_ROWS = 24;
-const STATUS_IDS = new Set(['claude', 'claude-work', 'claude-animus']);
 
 export type LiveSlot = { id: string; usage: ProviderUsage | undefined; probing?: boolean; seeded?: Extract<ProviderUsage, { status: 'ok' }>; lastGood?: Extract<ProviderUsage, { status: 'ok' }> };
 
@@ -157,13 +157,19 @@ function samplesOf(view: LiveView, slot: LiveSlot): HistorySample[] | undefined 
   return view.history?.samples(slot.id);
 }
 
-function statusOf(view: LiveView, slot: LiveSlot): ClaudeStatus | undefined {
-  return STATUS_IDS.has(slot.id) ? view.status : view.providerStatus?.[slot.id];
+function driverStatus(statuses: LiveView['providerStatus'], driver: Driver): ClaudeStatus | undefined {
+  return statuses?.[driver];
+}
+
+function statusOf(view: LiveView, driver: Driver | undefined): ClaudeStatus | undefined {
+  if (driver === 'claude') return view.status;
+  return driver === undefined ? undefined : driverStatus(view.providerStatus, driver);
 }
 
 function slotMarks(view: LiveView, slot: LiveSlot, index: number): PanelMarks {
   const caption = view.flash?.index === index ? view.flash.message : undefined;
-  return { selected: view.selected === index, ineligible: view.ineligible.includes(slot.id), hidden: isHidden(view, slot), zone: view.zone, caption, absoluteZone: absoluteZoneOf(view), width: widthOf(view), status: statusOf(view, slot), samples: samplesOf(view, slot), limits: limitsOf(view.routes.lines), driver: driverOf(view.routes.lines?.accounts, slot.id) };
+  const driver = driverOf(view.routes.lines?.accounts, slot.id);
+  return { selected: view.selected === index, ineligible: view.ineligible.includes(slot.id), hidden: isHidden(view, slot), zone: view.zone, caption, absoluteZone: absoluteZoneOf(view), width: widthOf(view), status: statusOf(view, driver), samples: samplesOf(view, slot), limits: limitsOf(view.routes.lines), driver };
 }
 
 function settledMarks(slot: LiveSlot, usage: ProviderUsage, spinner: number, now: string, marks: PanelMarks): PanelMarks {
