@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { Driver } from '../render/index.ts';
 import { blockedUntil, reportedUntil } from './limit-hit.ts';
 
 const AT = { now: '2026-11-17T14:05:00.000Z', zone: 'UTC', windows: [] };
@@ -13,13 +14,13 @@ function exitOf(stdout: string, status: number | 'missing' | 'timeout' = 1, stde
 }
 
 describe('blockedUntil', () => {
-  it.each(['claude', 'claude-work', 'claude-animus'])('blocks %s until the next 5pm in London after a spend-limit result', (account) => {
-    expect(blockedUntil(account, exitOf(`agent chatter\n${resultLine(SPEND)}\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
+  it('blocks claude until the next 5pm in London after a spend-limit result', () => {
+    expect(blockedUntil('claude', exitOf(`agent chatter\n${resultLine(SPEND)}\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
   });
 
   it('reads the final result from stderr when stdout does not end with one', () => {
-    expect(blockedUntil('claude-work', exitOf('', 1, `${resultLine(SPEND)}\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
-    expect(blockedUntil('claude-work', exitOf(`${resultLine('API Error: 500')}\n`, 1, `${resultLine(SPEND)}\n\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
+    expect(blockedUntil('claude', exitOf('', 1, `${resultLine(SPEND)}\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
+    expect(blockedUntil('claude', exitOf(`${resultLine('API Error: 500')}\n`, 1, `${resultLine(SPEND)}\n\n`), AT)).toBe('2026-11-17T17:00:00.000Z');
   });
 
   it.each<[string, string, string]>([
@@ -62,8 +63,8 @@ describe('blockedUntil', () => {
   const WEEKLY = { label: 'weekly', kind: 'weekly', usedPct: 40, resetsAt: '2026-11-28T10:00:00.000Z' };
   const ENDED = { now: '2026-11-25T16:49:00.000Z', zone: 'Europe/London', windows: [WEEKLY, FIVE_HOUR] };
 
-  it.each(['codex', 'codex-animus'])('holds %s until its 5-hour window resets when the workspace is out of credits, as on 2026-11-25 at 16:49', (account) => {
-    expect(blockedUntil(account, exitOf('', 1, CREDITS_RUN), ENDED)).toBe('2026-11-25T21:36:54.000Z');
+  it('holds codex until its 5-hour window resets when the workspace is out of credits, as on 2026-11-25 at 16:49', () => {
+    expect(blockedUntil('codex', exitOf('', 1, CREDITS_RUN), ENDED)).toBe('2026-11-25T21:36:54.000Z');
   });
 
   it('reads the out-of-credits line on stdout, without the ERROR prefix, up to the fifth line from the end', () => {
@@ -98,8 +99,8 @@ describe('blockedUntil', () => {
 
   it('reads a time codex names in the zone dandelion runs in', () => {
     const summer = { now: '2026-07-01T10:00:00.000Z', zone: 'Europe/London', windows: [] };
-    expect(blockedUntil('codex-animus', exitOf('', 1, 'ERROR: You’ve hit your usage limit. Try again at 9:36 PM.\n'), summer)).toBe('2026-07-01T20:36:00.000Z');
-    expect(blockedUntil('codex-animus', exitOf('', 1, 'ERROR: You’ve hit your usage limit. Try again at Jul 3rd, 2026 9:36 PM.\n'), summer)).toBe('2026-07-03T20:36:00.000Z');
+    expect(blockedUntil('codex', exitOf('', 1, 'ERROR: You’ve hit your usage limit. Try again at 9:36 PM.\n'), summer)).toBe('2026-07-01T20:36:00.000Z');
+    expect(blockedUntil('codex', exitOf('', 1, 'ERROR: You’ve hit your usage limit. Try again at Jul 3rd, 2026 9:36 PM.\n'), summer)).toBe('2026-07-03T20:36:00.000Z');
   });
 
   const QUOTA = 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 166h30m58s.';
@@ -189,11 +190,11 @@ describe('blockedUntil', () => {
     ['JSON null', 'null\n', 1],
     ['nothing at all', '', 1]
   ])('does not block on %s', (_case, stdout, status) => {
-    expect(blockedUntil('claude-work', exitOf(stdout, status), AT)).toBeUndefined();
+    expect(blockedUntil('claude', exitOf(stdout, status), AT)).toBeUndefined();
   });
 
-  it.each(['kimi', 'kilo'])('does not read a limit for %s yet', (account) => {
-    expect(blockedUntil(account, exitOf(`${resultLine(SPEND)}\n`), AT)).toBeUndefined();
+  it.each<Driver>(['kimi', 'cursor', 'junie', 'hermes', 'kilo'])('does not hold %s by its output', (driver) => {
+    expect(blockedUntil(driver, exitOf(`${resultLine(SPEND)}\n`), AT)).toBeUndefined();
   });
 });
 
@@ -201,9 +202,9 @@ describe('reportedUntil', () => {
   const CLAUDE_SESSION = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: 429, num_turns: 38, result: "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your session limit resets 10pm (Europe/London)" });
   const GROK_SESSION = '{"type":"error","message":"You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, or try again later: https://grok.com/supergrok?referrer=grok-build"}\n';
 
-  it.each(['claude', 'claude-work', 'claude-animus'])('holds %s until the reset a saved Claude session result names', (account) => {
-    expect(reportedUntil(account, `${CLAUDE_SESSION}\n`, AT)).toBe('2026-11-17T22:00:00.000Z');
-    expect(reportedUntil(account, CLAUDE_SESSION, { ...AT, now: '2026-11-17T22:30:00.000Z' })).toBe('2026-11-18T22:00:00.000Z');
+  it('holds claude until the reset a saved Claude session result names', () => {
+    expect(reportedUntil('claude', `${CLAUDE_SESSION}\n`, AT)).toBe('2026-11-17T22:00:00.000Z');
+    expect(reportedUntil('claude', CLAUDE_SESSION, { ...AT, now: '2026-11-17T22:30:00.000Z' })).toBe('2026-11-18T22:00:00.000Z');
   });
 
   it("holds grok for one hour on the JSON error a saved session ends with, as marestail wrote it for eu-parasol#34's 81-hardener", () => {
@@ -216,17 +217,18 @@ describe('reportedUntil', () => {
   });
 
   it('holds codex until the time its saved session names', () => {
-    expect(reportedUntil('codex-animus', 'ERROR: You’ve hit your usage limit. Try again in 3 hours 10 minutes.\ntokens used\n42\n', AT)).toBe('2026-11-17T17:15:00.000Z');
+    expect(reportedUntil('codex', 'ERROR: You’ve hit your usage limit. Try again in 3 hours 10 minutes.\ntokens used\n42\n', AT)).toBe('2026-11-17T17:15:00.000Z');
   });
 
-  it.each<[string, string, string]>([
-    ['an account with no reader', 'kimi', CLAUDE_SESSION],
+  it.each<[string, Driver, string]>([
+    ['a driver with no reader', 'kimi', CLAUDE_SESSION],
+    ['a cursor driver with no reader', 'cursor', CLAUDE_SESSION],
     ['a codex session out of credits, with no 5-hour window to read', 'codex', 'ERROR: Your workspace is out of credits. Ask your workspace owner to refill in order to continue.\ntokens used\n175,593\n'],
-    ['a session that ends with another error', 'claude-work', resultLine('API Error: 500')],
+    ['a session that ends with another error', 'claude', resultLine('API Error: 500')],
     ['a limit that is not the final line', 'grok', `${GROK_SESSION}bye\n`],
     ['no session output', 'claude', '']
-  ])('holds for one hour from now with %s', (_case, account, output) => {
-    expect(reportedUntil(account, output, AT)).toBe('2026-11-17T15:05:00.000Z');
+  ])('holds for one hour from now with %s', (_case, driver, output) => {
+    expect(reportedUntil(driver, output, AT)).toBe('2026-11-17T15:05:00.000Z');
   });
 
   it('takes the local zone when the reset names none', () => {

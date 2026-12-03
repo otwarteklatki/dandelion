@@ -1,4 +1,4 @@
-import { localInstant, nextLocalTime } from '../render/index.ts';
+import { localInstant, nextLocalTime, type Driver } from '../render/index.ts';
 
 type ChildExit = { status: number | 'missing' | 'timeout'; stdout: string; stderr: string };
 
@@ -205,16 +205,10 @@ function codexUntil(said: string, at: RunEnd): string {
   return statedUntil(said, at) ?? windowUntil(at) ?? hourLater(at.now);
 }
 
-const CLAUDE_HOLD: HoldRule = { said: claudeLimit, until: clockUntil };
-const CODEX_HOLD: HoldRule = { said: codexLimit, until: codexUntil };
-
-const HOLD_RULES: Partial<Record<string, HoldRule>> = {
-  claude: CLAUDE_HOLD,
-  'claude-work': CLAUDE_HOLD,
-  'claude-animus': CLAUDE_HOLD,
+const HOLD_RULES: Partial<Record<Driver, HoldRule>> = {
+  claude: { said: claudeLimit, until: clockUntil },
   grok: { said: grokLimit, until: clockUntil },
-  codex: CODEX_HOLD,
-  'codex-animus': CODEX_HOLD,
+  codex: { said: codexLimit, until: codexUntil },
   agy: { said: agyLimit, until: agyUntil }
 };
 
@@ -227,15 +221,15 @@ function heldBy(rule: HoldRule, output: Output, at: RunEnd): string | undefined 
   return said === undefined ? undefined : rule.until(said, at);
 }
 
-function readUntil(account: string, output: Output, at: RunEnd): string | undefined {
-  const rule = HOLD_RULES[account];
+function readUntil(driver: Driver, output: Output, at: RunEnd): string | undefined {
+  const rule = HOLD_RULES[driver];
   return rule === undefined ? undefined : heldBy(rule, output, at);
 }
 
-export function blockedUntil(account: string, exit: ChildExit, at: RunEnd): string | undefined {
-  return failed(exit.status) ? readUntil(account, exit, at) : undefined;
+export function blockedUntil(driver: Driver, exit: ChildExit, at: RunEnd): string | undefined {
+  return failed(exit.status) ? readUntil(driver, exit, at) : undefined;
 }
 
-export function reportedUntil(account: string, output: string, at: Moment): string {
-  return readUntil(account, { stdout: output, stderr: '' }, { ...at, windows: [] }) ?? hourLater(at.now);
+export function reportedUntil(driver: Driver, output: string, at: Moment): string {
+  return readUntil(driver, { stdout: output, stderr: '' }, { ...at, windows: [] }) ?? hourLater(at.now);
 }

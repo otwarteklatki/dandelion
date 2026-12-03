@@ -1,4 +1,4 @@
-import type { HeadlessTemplate } from '../render/index.ts';
+import { expandHome, type AccountConfig, type Driver, type HeadlessTemplate } from '../render/index.ts';
 import { tokenize, valuesOf, type Tokens } from './args.ts';
 
 export type Launch = { command: string; args: string[]; env: Record<string, string> };
@@ -13,37 +13,40 @@ export type Prompt = { path: string; text: string; bytes: number };
 
 export type RunSpawner = { spawn(launch: Launch): Promise<number | 'missing'> };
 
-type Env = Record<string, string | undefined>;
-
 type Target = { command: string; modelFlag: string; effortFlag?: string; effortConfig?: string };
 
-const TARGETS: Record<string, Target> = {
+const TARGETS: Record<Driver, Target> = {
   claude: { command: 'claude', modelFlag: '--model', effortFlag: '--effort' },
-  'claude-work': { command: 'claude', modelFlag: '--model', effortFlag: '--effort' },
-  'claude-animus': { command: 'claude', modelFlag: '--model', effortFlag: '--effort' },
+  codex: { command: 'codex', modelFlag: '--model', effortConfig: 'model_reasoning_effort' },
+  kilo: { command: 'kilo', modelFlag: '--model', effortFlag: '--variant' },
+  cursor: { command: 'cursor-agent', modelFlag: '--model' },
   agy: { command: 'agy', modelFlag: '--model' },
   kimi: { command: 'kimi', modelFlag: '--model' },
   grok: { command: 'grok', modelFlag: '--model' },
-  codex: { command: 'codex', modelFlag: '--model', effortConfig: 'model_reasoning_effort' },
-  'codex-animus': { command: 'codex', modelFlag: '--model', effortConfig: 'model_reasoning_effort' },
-  cursor: { command: 'cursor-agent', modelFlag: '--model' },
   junie: { command: 'junie', modelFlag: '--model' },
-  hermes: { command: 'hermes', modelFlag: '--model' },
-  kilo: { command: 'kilo', modelFlag: '--model', effortFlag: '--variant' }
+  hermes: { command: 'hermes', modelFlag: '--model' }
 };
 
-type AccountHome = { variable: string; name: string; fallback: string };
-
-const ACCOUNT_HOMES: Record<string, AccountHome> = {
-  'claude-work': { variable: 'CLAUDE_CONFIG_DIR', name: 'DANDELION_CLAUDE_WORK_CONFIG_DIR', fallback: '.claude-work' },
-  'claude-animus': { variable: 'CLAUDE_CONFIG_DIR', name: 'DANDELION_CLAUDE_ANIMUS_CONFIG_DIR', fallback: '.claude-animus' },
-  'codex-animus': { variable: 'CODEX_HOME', name: 'DANDELION_CODEX_ANIMUS_HOME', fallback: '.codex-animus' }
+const HOME_VARS: Partial<Record<Driver, string>> = {
+  claude: 'CLAUDE_CONFIG_DIR',
+  codex: 'CODEX_HOME'
 };
 
-function accountEnv(account: string, env: Env, homeDir: string): Record<string, string> {
-  const home = ACCOUNT_HOMES[account];
-  if (home === undefined) return {};
-  return { [home.variable]: env[home.name] || `${homeDir}/${home.fallback}` };
+export function accountOf(routeLine: string): string {
+  return routeLine.slice(routeLine.lastIndexOf(' ') + 1);
+}
+
+export function accountConfigOf(accounts: readonly AccountConfig[], id: string): AccountConfig {
+  return accounts.find((account) => account.id === id) as AccountConfig;
+}
+
+export function isKiloAccount(accounts: readonly AccountConfig[], id: string): boolean {
+  return accounts.some((account) => account.id === id && account.driver === 'kilo');
+}
+
+function accountEnv({ driver, home }: AccountConfig, homeDir: string): Record<string, string> {
+  const variable = HOME_VARS[driver];
+  return variable === undefined || home === undefined ? {} : { [variable]: expandHome(home, homeDir) };
 }
 
 function effortFlags({ effortFlag, effortConfig }: Target, effort: string | undefined): string[] {
@@ -56,11 +59,11 @@ function flagsOf(target: Target, model: string, effort: string | undefined): str
   return [target.modelFlag, model, ...effortFlags(target, effort)];
 }
 
-export function launchOf(routeLine: string, extra: string[], env: Env, homeDir: string): Launch {
+export function launchOf(routeLine: string, extra: string[], accounts: readonly AccountConfig[], homeDir: string): Launch {
   const [model, ...rest] = routeLine.split(' ');
-  const account = rest.pop() as string;
-  const target = TARGETS[account];
-  return { command: target.command, args: [...flagsOf(target, model, rest[0]), ...extra], env: accountEnv(account, env, homeDir) };
+  const account = accountConfigOf(accounts, rest.pop() as string);
+  const target = TARGETS[account.driver];
+  return { command: target.command, args: [...flagsOf(target, model, rest[0]), ...extra], env: accountEnv(account, homeDir) };
 }
 
 const POSITIVE_INTEGER = /^[1-9]\d*$/;
@@ -112,9 +115,13 @@ function timeoutProblem(tokens: Tokens): string | undefined {
 function seatProblem(tokens: Tokens): string | undefined {
   const seat = lastValue(tokens, '--seat');
   if (seat === undefined) return undefined;
-  const match = SEAT.exec(seat);
-  if (match === null) return `--seat "${seat}" is not "<model> [effort] <account>"`;
-  return Object.hasOwn(TARGETS, match[2]) ? undefined : `unknown account ${match[2]}`;
+  return SEAT.test(seat) ? undefined : `--seat "${seat}" is not "<model> [effort] <account>"`;
+}
+
+export function seatAccountProblem({ seat }: HeadlessArgs, accountIds: readonly string[]): string | undefined {
+  if (seat === undefined) return undefined;
+  const account = accountOf(seat);
+  return accountIds.includes(account) ? undefined : `unknown account ${account}`;
 }
 
 function millisecondsOf(seconds: string | undefined): number | undefined {
@@ -154,9 +161,9 @@ function takesLongPrompt(template: HeadlessTemplate | undefined): boolean {
   return template !== undefined && !isInline(template);
 }
 
-export function accountsRefusing(prompt: Prompt, headless: Partial<Record<string, HeadlessTemplate>>): string[] {
+export function accountsRefusing(prompt: Prompt, accounts: readonly AccountConfig[], headless: Partial<Record<string, HeadlessTemplate>>): string[] {
   if (!isLong(prompt)) return [];
-  return Object.keys(TARGETS).filter((account) => !takesLongPrompt(headless[TARGETS[account].command]));
+  return accounts.filter(({ driver }) => !takesLongPrompt(headless[TARGETS[driver].command])).map(({ id }) => id);
 }
 
 function filled(arg: string, prompt: Prompt): string {

@@ -8,16 +8,23 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isEntryFile, routesWarning, runApp, runJson, runLine, runLive, runRoute, runRun, runWaybar, realIo, realNotifier, realRunLauncher, realRunSpawner } from './index.ts';
 import type { RunSpawner } from './index.ts';
-import type { CommandRunner, CommandRunnerResult, Fetcher, FileReader, LaunchedProcess, Launcher, ProbeIo, RpcChild, RpcSpawner } from '../probes/index.ts';
+import type { CommandRunner, CommandRunnerResult, Fetcher, FileReader, LaunchedProcess, Launcher, ProbeIo, ProviderProbe, RpcChild, RpcSpawner } from '../probes/index.ts';
 
 const execFileSpy = vi.hoisted(() => vi.fn());
 const spawnSpy = vi.hoisted(() => vi.fn());
+const probesSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   execFileSpy.mockImplementation(actual.execFile);
   spawnSpy.mockImplementation(actual.spawn);
   return { ...actual, execFile: execFileSpy, spawn: spawnSpy };
+});
+
+vi.mock('../probes/index.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../probes/index.ts')>();
+  probesSpy.mockImplementation(actual.providerProbes);
+  return { ...actual, providerProbes: probesSpy };
 });
 
 const NOW = '2026-09-13T10:00:00.000Z';
@@ -1828,15 +1835,81 @@ describe('runRun', () => {
     expect(spawn).toHaveBeenCalledWith({ command: 'claude', args: ['--model', 'model-a', '--effort', 'max'], env: {} });
   });
 
-  it('sets CLAUDE_CONFIG_DIR for claude-work from the env, else ~/.claude-work', async () => {
+  it('sets CLAUDE_CONFIG_DIR for claude-work from routes.json home and ignores legacy home env vars', async () => {
     const work = { ...headroom, zone: 'Etc/GMT-2' };
     const explicit = fakeSpawner();
     const io = routedRunner();
-    await runRun({ ...io, reader: { ...io.reader, isDirectory: async () => true } }, { ...env, DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work' }, work, [], explicit.spawner);
-    expect(explicit.spawn.mock.calls[0][0]).toEqual({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: '/cfg/work' } });
+    const legacy = {
+      DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work',
+      DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: '/cfg/animus',
+      DANDELION_CODEX_ANIMUS_HOME: '/cfg/codex-animus'
+    };
+    await runRun({ ...io, reader: { ...io.reader, isDirectory: async () => true } }, { ...env, ...legacy }, work, [], explicit.spawner);
+    expect(explicit.spawn.mock.calls[0][0]).toEqual({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: WORK_CONFIG_DIR } });
     const fallback = fakeSpawner();
-    await runRun(routedRunner(), { ...env, DANDELION_CLAUDE_WORK_CONFIG_DIR: '' }, work, [], fallback.spawner);
+    await runRun(routedRunner(), env, work, [], fallback.spawner);
     expect(fallback.spawn.mock.calls[0][0].env).toEqual({ CLAUDE_CONFIG_DIR: WORK_CONFIG_DIR });
+  });
+
+  it('launches a custom claude-team account with expanded home and guards a custom kilo-team account', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dandelion-run-team-'));
+    try {
+      const base = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+      const file = join(dir, 'routes.json');
+      writeFileSync(file, JSON.stringify({
+        accounts: [
+          { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+          { id: 'kilo-team', driver: 'kilo' },
+          { id: 'kilo-backup', driver: 'kilo' }
+        ],
+        route: {
+          'claude-team': { standard: 'claude-x high', max: 'claude-x max' },
+          'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' },
+          'kilo-backup': { standard: 'vendor/model-b max', max: 'vendor/model-b max' }
+        },
+        high: base.high
+      }));
+      const teamEnv = { DANDELION_ROUTES_FILE: file, DANDELION_STATE_FILE: join(dir, 'state.json') };
+      const claudeProbeEntry: ProviderProbe = {
+        id: 'claude-team',
+        probe: async () => ({ id: 'claude-team', displayName: 'claude-team', status: 'ok', windows: [{ label: 'weekly', kind: 'weekly', usedPct: 20 }], fetchedAt: NOW })
+      };
+      probesSpy.mockReturnValueOnce([claudeProbeEntry]);
+      const claudeLaunch = fakeSpawner();
+      expect(await runRun(routedRunner(), teamEnv, headroom, [], claudeLaunch.spawner)).toEqual({ err: '', code: 0 });
+      expect(claudeLaunch.spawn).toHaveBeenCalledExactlyOnceWith({
+        command: 'claude',
+        args: ['--model', 'claude-x', '--effort', 'high'],
+        env: { CLAUDE_CONFIG_DIR: '/home/tester/.claude-team' }
+      });
+      const kiloProbeOf = (id: string): ProviderProbe => ({
+        id,
+        probe: async () => ({ id, displayName: id, status: 'ok', windows: [], balance: { amount: 14.15, currency: '$' }, fetchedAt: NOW })
+      });
+      const freshCalls: string[][] = [];
+      const runnerWith = (balance: number): CommandRunner => ({
+        run: async (_command, args) => {
+          freshCalls.push(args);
+          return { stdout: JSON.stringify({ balance }), stderr: '' };
+        }
+      });
+      probesSpy.mockReturnValueOnce([kiloProbeOf('kilo-team'), kiloProbeOf('kilo-backup')]);
+      const okKilo = fakeSpawner();
+      expect(await runRun(ioOf(runnerWith(14.15)), teamEnv, headroom, [], okKilo.spawner)).toEqual({ err: '', code: 0 });
+      expect(freshCalls).toEqual([['profile', '--json']]);
+      expect(okKilo.spawn).toHaveBeenCalledExactlyOnceWith({
+        command: 'kilo',
+        args: ['--model', 'vendor/model-k', '--variant', 'max'],
+        env: {}
+      });
+      probesSpy.mockReturnValueOnce([kiloProbeOf('kilo-team'), kiloProbeOf('kilo-backup')]);
+      const lowKilo = fakeSpawner();
+      expect(await runRun(ioOf(runnerWith(10)), teamEnv, headroom, [], lowKilo.spawner)).toEqual({ err: 'none\n', code: 1 });
+      expect(freshCalls).toEqual([['profile', '--json'], ['profile', '--json']]);
+      expect(lowKilo.spawn).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('launches what route --high prints, dropping --high and appending args after --', async () => {
@@ -2456,16 +2529,16 @@ describe('route eligibility state file', () => {
         return { spawn, spawner: { spawn } };
       };
 
-      it.each<['headroom' | 'high', string[], Parameters<RunSpawner['spawn']>[0]]>([
-        ['headroom', ['--max-age', '600'], { command: 'claude', args: ['--model', 'model-a', '--effort', 'max'], env: {} }],
-        ['high', ['--high', '--max-age', '600'], { command: 'claude', args: ['--model', 'model-h1', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: '/cfg/work' } }]
+      it.each<['headroom' | 'high', string[], (home: string) => Parameters<RunSpawner['spawn']>[0]]>([
+        ['headroom', ['--max-age', '600'], () => ({ command: 'claude', args: ['--model', 'model-a', '--effort', 'max'], env: {} })],
+        ['high', ['--high', '--max-age', '600'], (home) => ({ command: 'claude', args: ['--model', 'model-h1', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: join(home, '.claude-work') } })]
       ])('launches the %s route from a fresh snapshot without probing', async (mode, args, expected) => {
         const env = { DANDELION_ROUTES_FILE: ROUTES_FILE, DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work', ...(await liveSnapshot()) };
         const io = failing();
         const { spawn, spawner } = runSpawner();
         expect(await runRun(io, env, requestOf(mode, { maxAge: 600 }), args, spawner)).toEqual({ err: '', code: 0 });
         expect(calls(io)).toBe(0);
-        expect(spawn.mock.calls[0][0]).toEqual(expected);
+        expect(spawn.mock.calls[0][0]).toEqual(expected(io.reader.homeDir()));
       });
 
       it('probes and launches as plain run does without the flag and with a stale snapshot', async () => {

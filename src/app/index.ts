@@ -41,8 +41,10 @@ import {
   renderSnapshot,
   openView,
   swarmOf,
+  type AccountConfig,
   type Block,
   type ClaudeStatus,
+  type Driver,
   type Eligibility,
   type Hidden,
   type View,
@@ -58,7 +60,7 @@ import {
   type StateFile
 } from '../render/index.ts';
 import { openClipboard, type CommandTry } from './clipboard.ts';
-import { accountsRefusing, extraArgs, headlessLaunchOf, launchOf, parseHeadlessArgs, promptProblem, type HeadlessArgs, type HeadlessExit, type HeadlessLaunch, type HeadlessSpawner, type Launch, type Prompt, type RunSpawner } from './launch.ts';
+import { accountConfigOf, accountOf, accountsRefusing, extraArgs, headlessLaunchOf, isKiloAccount, launchOf, parseHeadlessArgs, promptProblem, seatAccountProblem, type HeadlessArgs, type HeadlessExit, type HeadlessLaunch, type HeadlessSpawner, type Launch, type Prompt, type RunSpawner } from './launch.ts';
 import { hitAccountProblem, parseHitArgs, type HitArgs } from './hit.ts';
 import { blockedUntil, reportedUntil } from './limit-hit.ts';
 import { parseSeatsArgs, seatsAccountProblem, type SeatsArgs } from './seats.ts';
@@ -394,15 +396,15 @@ function hitError(problem: string): RouteOutput {
   return { out: '', err: `dandelion: hit: ${problem}\n`, code: 2 };
 }
 
-function recordHit(io: ProbeIo, env: Record<string, string | undefined>, { account, output }: HitArgs, clock: Clock): RouteOutput {
+function recordHit(io: ProbeIo, env: Record<string, string | undefined>, { account, output }: HitArgs, driver: Driver, clock: Clock): RouteOutput {
   const eligibility = eligibilityOf(io, env);
-  if (eligibility.block(account, reportedUntil(account, sessionOutput(output), clock), clock.now)) return heldOutput(eligibility, account, clock.now);
+  if (eligibility.block(account, reportedUntil(driver, sessionOutput(output), clock), clock.now)) return heldOutput(eligibility, account, clock.now);
   return { out: '', err: `dandelion: hit: cannot save the block for ${account}\n`, code: 1 };
 }
 
 function checkedHit(io: ProbeIo, env: Record<string, string | undefined>, lines: NonNullable<Routes['lines']>, args: HitArgs, clock: Clock): RouteOutput {
   const problem = hitAccountProblem(args, lines.accounts.map(({ id }) => id));
-  return problem === undefined ? recordHit(io, env, args, clock) : hitError(problem);
+  return problem === undefined ? recordHit(io, env, args, accountConfigOf(lines.accounts, args.account).driver, clock) : hitError(problem);
 }
 
 export function runHit(io: ProbeIo, env: Record<string, string | undefined>, args: string[], clock: Clock): RouteOutput {
@@ -495,31 +497,33 @@ function missingCommand(command: string): RunOutput {
 }
 
 const KILO_BALANCE_FLOOR = 10;
+const NOT_ROUTED: RunOutput = { err: 'none\n', code: 1 };
 
-function isKiloLaunch(request: CachedRouteRequest, routed: RouteOutput): boolean {
-  return request.mode === 'headroom' && routed.code === 0 && routed.out.trimEnd().endsWith(' kilo');
+function isKiloLaunch(request: CachedRouteRequest, routed: RouteOutput, accounts: readonly AccountConfig[]): boolean {
+  return request.mode === 'headroom' && routed.code === 0 && isKiloAccount(accounts, accountOf(routed.out.trimEnd()));
 }
 
 function launchableKilo(balance: number | undefined): boolean {
   return balance !== undefined && balance > KILO_BALANCE_FLOOR;
 }
 
-async function authorizedRoute(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, routes: Routes, usages: ProviderUsage[]): Promise<RouteOutput> {
-  if (routes.fault !== undefined) return renderRoutesFault(routes.fault);
+async function authorizedRoute(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, lines: NonNullable<Routes['lines']>, usages: ProviderUsage[]): Promise<RouteOutput> {
   const eligibility = eligibilityOf(io, env);
   const ineligible = eligibility.ineligible();
   const blocked = withBlocks(request, eligibility);
-  const routed = renderRoute(routes.lines, usages, ineligible, blocked);
-  if (!isKiloLaunch(request, routed)) return routed;
+  const routed = renderRoute(lines, usages, ineligible, blocked);
+  if (!isKiloLaunch(request, routed, lines.accounts)) return routed;
   const balance = await freshKiloBalance(io.runner);
   if (launchableKilo(balance)) return routed;
-  return renderRoute(routes.lines, usages.filter(({ id }) => id !== 'kilo'), ineligible, blocked);
+  return renderRoute(lines, usages.filter(({ id }) => !isKiloAccount(lines.accounts, id)), ineligible, blocked);
 }
 
 export async function runRun(io: ProbeIo, env: Record<string, string | undefined>, request: CachedRouteRequest, args: string[], spawner: RunSpawner): Promise<RunOutput> {
-  const routed = await authorizedRoute(io, env, request, routesOf(env), await cachedUsages(io, env, request));
-  if (routed.code !== 0) return { err: routed.code === 1 ? 'none\n' : routed.err, code: routed.code };
-  const launch = launchOf(routed.out.trimEnd(), extraArgs(args), env, io.reader.homeDir());
+  const { lines, fault } = routesOf(env);
+  if (fault !== undefined) return faultOutput(fault);
+  const routed = await authorizedRoute(io, env, request, lines, await cachedUsages(io, env, request));
+  if (routed.code !== 0) return NOT_ROUTED;
+  const launch = launchOf(routed.out.trimEnd(), extraArgs(args), lines.accounts, io.reader.homeDir());
   const status = await spawner.spawn(launch);
   return status === 'missing' ? missingCommand(launch.command) : { err: '', code: status };
 }
@@ -622,7 +626,6 @@ type HeadlessPlan = HeadlessArgs & { lines: NonNullable<Routes['lines']>; prompt
 
 type Prepared = { plan: HeadlessPlan; output?: undefined } | { plan?: undefined; output: RunOutput };
 
-const NOT_ROUTED: RunOutput = { err: 'none\n', code: 1 };
 const KILO_REFUSED: RunOutput = { err: `dandelion: kilo balance at or below $${KILO_BALANCE_FLOOR}\n`, code: 1 };
 
 function usageOutput(problem: string): RunOutput {
@@ -656,11 +659,16 @@ function preparedInputs(args: HeadlessArgs, lines: HeadlessPlan['lines']): Prepa
   return isDirectory(args.cwd) ? { plan: { ...args, cwd: resolve(args.cwd), lines, prompt } } : { output: usageOutput(`--cwd ${args.cwd} is not a directory`) };
 }
 
+function checkedHeadless(args: HeadlessArgs, lines: HeadlessPlan['lines']): Prepared {
+  const problem = seatAccountProblem(args, lines.accounts.map(({ id }) => id));
+  return problem === undefined ? preparedInputs(args, lines) : { output: usageOutput(problem) };
+}
+
 function prepareHeadless(env: Record<string, string | undefined>, args: string[]): Prepared {
   const parsed = parseHeadlessArgs(args);
   if (parsed.problem !== undefined) return { output: usageOutput(parsed.problem) };
   const { lines, fault } = routesOf(env);
-  return fault === undefined ? preparedInputs(parsed.args, lines) : { output: faultOutput(fault) };
+  return fault === undefined ? checkedHeadless(parsed.args, lines) : { output: faultOutput(fault) };
 }
 
 type HeadlessRoute = { line: string; usages: ProviderUsage[] };
@@ -668,23 +676,19 @@ type HeadlessRoute = { line: string; usages: ProviderUsage[] };
 async function headlessRoute(io: ProbeIo, env: Record<string, string | undefined>, plan: HeadlessPlan, clock: Clock): Promise<HeadlessRoute | RunOutput> {
   if (plan.seat !== undefined) return { line: plan.seat, usages: [] };
   const request: CachedRouteRequest = { mode: plan.high ? 'high' : 'headroom', ...clock, maxAge: plan.maxAge };
-  const refusing = accountsRefusing(plan.prompt, swarmOf(plan.lines).headless);
+  const refusing = accountsRefusing(plan.prompt, plan.lines.accounts, swarmOf(plan.lines).headless);
   const usages = (await cachedUsages(io, env, request)).filter(({ id }) => !refusing.includes(id));
-  const routed = await authorizedRoute(io, env, request, { lines: plan.lines }, usages);
+  const routed = await authorizedRoute(io, env, request, plan.lines, usages);
   return routed.code === 0 ? { line: routed.out.trimEnd(), usages } : NOT_ROUTED;
 }
 
 async function kiloRefused(io: ProbeIo, plan: HeadlessPlan, line: string): Promise<boolean> {
-  return plan.seat !== undefined && line.endsWith(' kilo') && !launchableKilo(await freshKiloBalance(io.runner));
+  return plan.seat !== undefined && isKiloAccount(plan.lines.accounts, accountOf(line)) && !launchableKilo(await freshKiloBalance(io.runner));
 }
 
 function statusOutput(status: HeadlessExit['status'], command: string): RunOutput {
   if (status === 'missing') return missingCommand(command);
   return { err: '', code: status === 'timeout' ? TIMEOUT_STATUS : status };
-}
-
-function accountOf(routeLine: string): string {
-  return routeLine.slice(routeLine.lastIndexOf(' ') + 1);
 }
 
 function limitOutput(account: string, until: string): RunOutput {
@@ -710,16 +714,17 @@ function windowsOf(usages: ProviderUsage[], account: string): ProviderUsage['win
   return usages.find(({ id }) => id === account)?.windows ?? [];
 }
 
-function exitOutput(exit: HeadlessExit, command: string, { line, usages, eligibility, clock }: Launching): RunOutput {
+function exitOutput(exit: HeadlessExit, command: string, { line, usages, plan, eligibility, clock }: Launching): RunOutput {
   const account = accountOf(line);
-  const until = blockedUntil(account, exit, { now: exit.endedAt, zone: clock.zone, windows: windowsOf(usages, account) });
+  const { driver } = accountConfigOf(plan.lines.accounts, account);
+  const until = blockedUntil(driver, exit, { now: exit.endedAt, zone: clock.zone, windows: windowsOf(usages, account) });
   if (until === undefined) return statusOutput(exit.status, command);
   eligibility.block(account, until, exit.endedAt);
   return limitOutput(account, until);
 }
 
-async function launchHeadless(launching: Launching, env: Record<string, string | undefined>, spawner: HeadlessSpawner): Promise<RunOutput> {
-  const launch = checkedLaunch(launchOf(launching.line, [], env, launching.io.reader.homeDir()), launching.plan);
+async function launchHeadless(launching: Launching, spawner: HeadlessSpawner): Promise<RunOutput> {
+  const launch = checkedLaunch(launchOf(launching.line, [], launching.plan.lines.accounts, launching.io.reader.homeDir()), launching.plan);
   if ('code' in launch) return launch;
   const refused = await refusal(launching);
   return refused ?? exitOutput(await spawner.spawn(launch), launch.command, launching);
@@ -730,7 +735,7 @@ export async function runHeadless(io: ProbeIo, env: Record<string, string | unde
   if (prepared.output !== undefined) return prepared.output;
   const { plan } = prepared;
   const routed = await headlessRoute(io, env, plan, clock);
-  return 'line' in routed ? launchHeadless({ ...routed, io, plan, eligibility: eligibilityOf(io, env), clock }, env, spawner) : routed;
+  return 'line' in routed ? launchHeadless({ ...routed, io, plan, eligibility: eligibilityOf(io, env), clock }, spawner) : routed;
 }
 
 export function processZone(): string {
@@ -774,10 +779,11 @@ export function runLive(
   clock?: () => string
 ): Promise<number> {
   registry.closed = false;
+  const routes = routesOf(env);
   return startLive({
     probes: enabledProbes(io, env),
     env,
-    launchOf: (routeLine) => launchOf(routeLine, [], env, io.reader.homeDir()),
+    launchOf: (routeLine) => launchOf(routeLine, [], (routes.lines as NonNullable<Routes['lines']>).accounts, io.reader.homeDir()),
     keyboard,
     signals: process,
     screen,
@@ -787,7 +793,7 @@ export function runLive(
     view: viewOf(io, env),
     history: historyOf(io, env),
     snapshot: snapshotOf(io, env),
-    routes: routesOf(env),
+    routes,
     zone: processZone(),
     notifier: realNotifier,
     spawner: realRunSpawner,

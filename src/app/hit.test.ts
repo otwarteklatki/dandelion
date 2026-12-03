@@ -131,6 +131,60 @@ describe('runHit', () => {
     expect(runHit(io, { ...env, DANDELION_ROUTES_FILE: badFile }, [], CLOCK)).toEqual({ out: '', err: 'dandelion: hit: missing <account>\n', code: 2 });
   });
 
+  it('reads --output limit hits by the configured account driver for custom account ids', () => {
+    const base = JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+    const team = {
+      ...base,
+      accounts: [
+        { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+        { id: 'codex-team', driver: 'codex', home: '/tmp/codex-team' },
+        { id: 'agy-team', driver: 'agy' },
+        { id: 'grok-team', driver: 'grok' },
+        { id: 'kimi-team', driver: 'kimi' }
+      ],
+      route: {
+        'claude-team': { standard: 'model-a high', max: 'model-a max' },
+        'codex-team': { standard: 'model-i high', max: 'model-i xhigh' },
+        'agy-team': { standard: 'model-c high', max: 'model-c max' },
+        'grok-team': { standard: 'model-e xhigh', max: 'model-e xhigh' },
+        'kimi-team': { standard: 'model-d max', max: 'model-d max' }
+      }
+    };
+    const teamEnv = { ...env, DANDELION_ROUTES_FILE: saved('drivers-routes.json', JSON.stringify(team)) };
+    expect(runHit(io, teamEnv, ['claude-team', '--output', saved('c.json', CLAUDE_SESSION)], { ...CLOCK, zone: 'UTC' })).toEqual({
+      out: 'claude-team hit its limit; not routed until 2026-11-25T22:00:00.000Z\n',
+      err: '',
+      code: 0
+    });
+    expect(runHit(io, teamEnv, ['codex-team', '--output', saved('x.log', "You've hit your usage limit; try again in 2 hours 5 minutes.\n")], CLOCK)).toEqual({
+      out: 'codex-team hit its limit; not routed until 2026-11-25T02:15:00.000Z\n',
+      err: '',
+      code: 0
+    });
+    expect(runHit(io, teamEnv, ['agy-team', '--output', saved('a.log', 'error: Individual quota reached. Resets in 3h10m.\n')], CLOCK)).toEqual({
+      out: 'agy-team hit its limit; not routed until 2026-11-25T03:20:00.000Z\n',
+      err: '',
+      code: 0
+    });
+    expect(runHit(io, teamEnv, ['grok-team', '--output', saved('g.json', GROK_SESSION)], CLOCK)).toEqual({
+      out: `grok-team hit its limit; not routed until ${HOUR_LATER}\n`,
+      err: '',
+      code: 0
+    });
+    expect(runHit(io, teamEnv, ['kimi-team', '--output', saved('k.json', CLAUDE_SESSION)], CLOCK)).toEqual({
+      out: `kimi-team hit its limit; not routed until ${HOUR_LATER}\n`,
+      err: '',
+      code: 0
+    });
+    expect(blocks()).toEqual({
+      'claude-team': '2026-11-25T22:00:00.000Z',
+      'codex-team': '2026-11-25T02:15:00.000Z',
+      'agy-team': '2026-11-25T03:20:00.000Z',
+      'grok-team': HOUR_LATER,
+      'kimi-team': HOUR_LATER
+    });
+  });
+
   it('exits 2 with the routes file fault and writes nothing when routes.json is not valid JSON', () => {
     const badFile = saved('bad-routes.json', '{not valid');
     expect(runHit(io, { ...env, DANDELION_ROUTES_FILE: badFile }, ['claude'], CLOCK)).toEqual({

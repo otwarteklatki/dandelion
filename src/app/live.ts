@@ -1,5 +1,5 @@
 import type { ProviderProbe } from '../probes/index.ts';
-import { NO_ROUTE, ROUTE_FLASH, currentRouteLines, dueReprobes, passedResets, resetKey, isRoutable, nextLocalMidnight, nextSortOrder, notificationEvents, notifyThresholds, orderPanels, renderLiveFrame, renderRoute, type SortOrder, type ClaudeStatus, type Eligibility, type Fix, type Flash, type Hidden, type History, type LiveSlot, type LiveView, type Notification, type Routes, type Snapshot, type View } from '../render/index.ts';
+import { NO_ROUTE, ROUTE_FLASH, currentRouteLines, dueReprobes, passedResets, resetKey, isRoutable, nextLocalMidnight, nextSortOrder, notificationEvents, notifyThresholds, orderPanels, renderLiveFrame, renderRoute, type AccountConfig, type SortOrder, type ClaudeStatus, type Eligibility, type Fix, type Flash, type Hidden, type History, type LiveSlot, type LiveView, type Notification, type Routes, type Snapshot, type View } from '../render/index.ts';
 
 export interface Screen {
   write(text: string): unknown;
@@ -569,20 +569,28 @@ function launchableKilo(balance: number | undefined): boolean {
   return balance !== undefined && balance > 10;
 }
 
-function fallbackKiloLine(session: Session): string {
-  const settled = session.settled?.filter(({ id }) => id !== 'kilo');
+function routeAccountOf(line: string): string {
+  return line.slice(line.lastIndexOf(' ') + 1);
+}
+
+function isKiloId(accounts: readonly AccountConfig[], id: string): boolean {
+  return accounts.some((account) => account.id === id && account.driver === 'kilo');
+}
+
+function fallbackKiloLine(session: Session, accounts: readonly AccountConfig[]): string {
+  const settled = session.settled?.filter(({ id }) => !isKiloId(accounts, id));
   return currentRouteLines({ ...viewOf(session), settled }, session.clock())?.[0] ?? NO_ROUTE;
 }
 
-async function authorizedKiloLine(session: Session, line: string): Promise<string> {
+async function authorizedKiloLine(session: Session, line: string, accounts: readonly AccountConfig[]): Promise<string> {
   const balance = await session.freshKiloBalance?.().catch(() => undefined);
   if (launchableKilo(balance)) return line;
-  return fallbackKiloLine(session);
+  return fallbackKiloLine(session, accounts);
 }
 
-async function launchKilo(session: Session, line: string): Promise<void> {
+async function launchKilo(session: Session, line: string, accounts: readonly AccountConfig[]): Promise<void> {
   try {
-    const authorized = await authorizedKiloLine(session, line);
+    const authorized = await authorizedKiloLine(session, line, accounts);
     if (authorized === NO_ROUTE) showFlash(session, ROUTE_FLASH, NOTHING_TO_LAUNCH);
     else await runLaunch(session, session.launchOf(authorized));
   } finally {
@@ -592,8 +600,9 @@ async function launchKilo(session: Session, line: string): Promise<void> {
 
 function launchAuthorized(session: Session, line: string): void {
   session.launching = true;
-  if (line.endsWith(' kilo')) {
-    void launchKilo(session, line);
+  const { accounts } = session.routes.lines as NonNullable<Routes['lines']>;
+  if (isKiloId(accounts, routeAccountOf(line))) {
+    void launchKilo(session, line, accounts);
     return;
   }
   void runLaunch(session, session.launchOf(line)).finally(() => {

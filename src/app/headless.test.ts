@@ -6,15 +6,23 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { realHeadlessSpawner, runHeadless, type HeadlessSpawner } from './index.ts';
-import { accountsRefusing, headlessLaunchOf, parseHeadlessArgs, promptProblem } from './launch.ts';
-import type { CommandRunner, ProbeIo } from '../probes/index.ts';
+import { accountsRefusing, headlessLaunchOf, parseHeadlessArgs, promptProblem, seatAccountProblem } from './launch.ts';
+import type { CommandRunner, ProbeIo, ProviderProbe } from '../probes/index.ts';
+import type { AccountConfig } from '../render/index.ts';
 
 const spawnSpy = vi.hoisted(() => vi.fn());
+const probesSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   spawnSpy.mockImplementation(actual.spawn);
   return { ...actual, spawn: spawnSpy };
+});
+
+vi.mock('../probes/index.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../probes/index.ts')>();
+  probesSpy.mockImplementation(actual.providerProbes);
+  return { ...actual, providerProbes: probesSpy };
 });
 
 const NOW = '2026-10-29T10:00:00.000Z';
@@ -49,10 +57,15 @@ describe('parseHeadlessArgs', () => {
     [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--timeout', '1.5'], '--timeout must be a positive whole number of seconds, not 1.5'],
     [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--seat', 'model-a  high claude'], '--seat "model-a  high claude" is not "<model> [effort] <account>"'],
     [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--seat', 'claude'], '--seat "claude" is not "<model> [effort] <account>"'],
-    [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--seat', 'a b c claude'], '--seat "a b c claude" is not "<model> [effort] <account>"'],
-    [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--seat', 'model-a high claudee'], 'unknown account claudee']
+    [['--headless', '--prompt-file', 'p', '--cwd', 'd', '--seat', 'a b c claude'], '--seat "a b c claude" is not "<model> [effort] <account>"']
   ])('rejects %j: %s', (args, problem) => {
     expect(parseHeadlessArgs(args)).toEqual({ problem });
+  });
+
+  it('checks --seat account ids against the configured account list', () => {
+    expect(seatAccountProblem({ promptFile: 'p', cwd: 'd', high: false }, ['codex-team'])).toBeUndefined();
+    expect(seatAccountProblem({ seat: 'gpt-x high codex-team', promptFile: 'p', cwd: 'd', high: false }, ['codex-team'])).toBeUndefined();
+    expect(seatAccountProblem({ seat: 'gpt-x high nobody', promptFile: 'p', cwd: 'd', high: false }, ['codex-team'])).toBe('unknown account nobody');
   });
 });
 
@@ -83,7 +96,18 @@ describe('headlessLaunchOf, promptProblem and accountsRefusing', () => {
     expect(promptProblem('kimi', TEMPLATE, { ...PROMPT, bytes: 999999 })).toBeUndefined();
   });
 
-  it('lists the accounts whose command has no stdin or {promptFile} template, only for a prompt over 120000 bytes', () => {
+  it('lists the configured accounts whose command has no stdin or {promptFile} template, only for a prompt over 120000 bytes', () => {
+    const accounts: AccountConfig[] = [
+      { id: 'claude-team', driver: 'claude' },
+      { id: 'codex-team', driver: 'codex' },
+      { id: 'grok-team', driver: 'grok' },
+      { id: 'agy-team', driver: 'agy' },
+      { id: 'kimi-team', driver: 'kimi' },
+      { id: 'cursor-team', driver: 'cursor' },
+      { id: 'junie-team', driver: 'junie' },
+      { id: 'hermes-team', driver: 'hermes' },
+      { id: 'kilo-team', driver: 'kilo' }
+    ];
     const headless = {
       claude: TEMPLATE,
       codex: { before: ['exec'], after: ['--yes', '{promptFile}'], stdin: false },
@@ -91,8 +115,8 @@ describe('headlessLaunchOf, promptProblem and accountsRefusing', () => {
       kimi: { before: [], after: ['-p', '{prompt}'], stdin: false },
       agy: { before: [], after: ['{promptFile}', '{prompt}'], stdin: true }
     };
-    expect(accountsRefusing({ ...PROMPT, bytes: 120000 }, headless)).toEqual([]);
-    expect(accountsRefusing({ ...PROMPT, bytes: 120001 }, headless)).toEqual(['agy', 'kimi', 'cursor', 'junie', 'hermes', 'kilo']);
+    expect(accountsRefusing({ ...PROMPT, bytes: 120000 }, accounts, headless)).toEqual([]);
+    expect(accountsRefusing({ ...PROMPT, bytes: 120001 }, accounts, headless)).toEqual(['agy-team', 'kimi-team', 'cursor-team', 'junie-team', 'hermes-team', 'kilo-team']);
   });
 });
 
@@ -134,7 +158,13 @@ describe('runHeadless', () => {
     snapshotWith({ codex: 10 });
     prompt = join(scratch, 'prompt.md');
     writeFileSync(prompt, 'Create ok.txt');
-    env = { DANDELION_ROUTES_FILE: join(scratch, 'routes.json'), DANDELION_STATE_FILE: join(scratch, 'eligibility.json'), DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work' };
+    env = {
+      DANDELION_ROUTES_FILE: join(scratch, 'routes.json'),
+      DANDELION_STATE_FILE: join(scratch, 'eligibility.json'),
+      DANDELION_CLAUDE_WORK_CONFIG_DIR: '/cfg/work',
+      DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: '/cfg/animus',
+      DANDELION_CODEX_ANIMUS_HOME: '/cfg/codex-animus'
+    };
   });
 
   afterEach(() => {
@@ -149,10 +179,19 @@ describe('runHeadless', () => {
     writeFileSync(join(scratch, 'snapshot.json'), JSON.stringify(entries));
   }
 
-  it('launches the seat as given, without probing, and exits with the child code', async () => {
+  it('launches the seat from routes.json home, ignoring legacy home env vars, without probing, and exits with the child code', async () => {
     const { spawn, spawner } = fakeSpawner(3);
     expect(await runHeadless(ioWith(missing), env, seatArgs('model-x high claude-work', '--timeout', '60'), CLOCK, spawner)).toEqual({ err: '', code: 3 });
-    expect(spawn).toHaveBeenCalledExactlyOnceWith({ command: 'claude', args: ['--model', 'model-x', '--effort', 'high', '-p'], env: { CLAUDE_CONFIG_DIR: '/cfg/work', PWD: scratch }, cwd: scratch, stdin: prompt, timeoutMs: 60000 });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith({ command: 'claude', args: ['--model', 'model-x', '--effort', 'high', '-p'], env: { CLAUDE_CONFIG_DIR: '/home/tester/.claude-work', PWD: scratch }, cwd: scratch, stdin: prompt, timeoutMs: 60000 });
+    const animus = fakeSpawner(0);
+    await runHeadless(ioWith(missing), env, seatArgs('model-x high claude-animus'), CLOCK, animus.spawner);
+    expect(animus.spawn.mock.calls[0][0].env).toEqual({ CLAUDE_CONFIG_DIR: '/home/tester/.claude-animus', PWD: scratch });
+    const codexAnimus = fakeSpawner(0);
+    await runHeadless(ioWith(missing), env, seatArgs('model-i high codex-animus'), CLOCK, codexAnimus.spawner);
+    expect(codexAnimus.spawn.mock.calls[0][0].env).toEqual({ CODEX_HOME: '/home/tester/.codex-animus', PWD: scratch });
+    const plain = fakeSpawner(0);
+    await runHeadless(ioWith(missing), env, seatArgs('model-a high claude'), CLOCK, plain.spawner);
+    expect(plain.spawn.mock.calls[0][0].env).toEqual({ PWD: scratch });
     expect(missing).not.toHaveBeenCalled();
   });
 
@@ -291,6 +330,134 @@ describe('runHeadless', () => {
   it('exits 2 with the routes file fault for a bad routes.json', async () => {
     const path = join(scratch, 'nope.json');
     expect(await runHeadless(ioWith(missing), { ...env, DANDELION_ROUTES_FILE: path }, seatArgs('model-a high claude'), CLOCK, fakeSpawner().spawner)).toEqual({ err: `dandelion: routes file ${path}: cannot be read\n`, code: 2 });
+  });
+
+  describe('with custom configured accounts', () => {
+    const base = () => JSON.parse(readFileSync(ROUTES_FILE, 'utf8'));
+    const customRoutes = () => {
+      const file = join(scratch, 'custom-routes.json');
+      const codexHome = join(scratch, 'codex-home');
+      writeFileSync(file, JSON.stringify({
+        accounts: [
+          { id: 'codex-team', driver: 'codex', home: codexHome },
+          { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+          { id: 'claude-bare', driver: 'claude' },
+          { id: 'grok-team', driver: 'grok' },
+          { id: 'agy-team', driver: 'agy' },
+          { id: 'kimi-team', driver: 'kimi' },
+          { id: 'kilo-team', driver: 'kilo' },
+          { id: 'kilo-backup', driver: 'kilo' }
+        ],
+        route: {
+          'codex-team': { standard: 'gpt-x high', max: 'gpt-x xhigh' },
+          'claude-team': { standard: 'claude-x high', max: 'claude-x max' },
+          'claude-bare': { standard: 'claude-x high', max: 'claude-x max' },
+          'grok-team': { standard: 'grok-x xhigh', max: 'grok-x xhigh' },
+          'agy-team': { standard: 'agy-x high', max: 'agy-x high' },
+          'kimi-team': { standard: 'kimi-x max', max: 'kimi-x max' },
+          'kilo-team': { standard: 'kilo-x max', max: 'kilo-x max' },
+          'kilo-backup': { standard: 'kilo-y max', max: 'kilo-y max' }
+        },
+        high: base().high,
+        headless: {
+          claude: TEMPLATE,
+          codex: { before: ['exec'], after: ['--dangerously-bypass-approvals-and-sandbox', '-'], stdin: true },
+          agy: { before: [], after: ['--dangerously-skip-permissions', '-p', '{prompt}'], stdin: false },
+          kimi: { before: [], after: ['-p', '{prompt}'], stdin: false },
+          grok: { before: [], after: ['--prompt-file', '{promptFile}'], stdin: false },
+          kilo: { before: ['run'], after: ['{prompt}'], stdin: false }
+        }
+      }));
+      return { codexHome, customEnv: { ...env, DANDELION_ROUTES_FILE: file } };
+    };
+    const fakeProbe = (id: string, usedPct: number): ProviderProbe => ({
+      id,
+      probe: async () => ({ id, displayName: id, status: 'ok', windows: [{ label: '5h', kind: 'rolling', usedPct }], fetchedAt: NOW })
+    });
+    const kiloProbeEntry = (id: string, amount: number): ProviderProbe => ({
+      id,
+      probe: async () => ({ id, displayName: id, status: 'ok', windows: [], balance: { amount, currency: '$' }, fetchedAt: NOW })
+    });
+
+    it('launches codex-team with CODEX_HOME and blocks it on stderr usage-limit lines', async () => {
+      const { codexHome, customEnv } = customRoutes();
+      const stderr = "You've hit your usage limit. Please try again in 2 hours 5 minutes.\ntokens used\n9,912\n";
+      const { spawn, spawner } = fakeSpawner(1, { stderr });
+      expect(await runHeadless(ioWith(missing), customEnv, seatArgs('gpt-x high codex-team'), CLOCK, spawner)).toEqual({
+        err: 'dandelion: codex-team hit its limit; not routed until 2026-10-29T16:10:00.000Z\n',
+        code: 75
+      });
+      expect(spawn).toHaveBeenCalledExactlyOnceWith({
+        command: 'codex',
+        args: ['exec', '--model', 'gpt-x', '-c', 'model_reasoning_effort=high', '--dangerously-bypass-approvals-and-sandbox', '-'],
+        env: { CODEX_HOME: codexHome, PWD: scratch },
+        cwd: scratch,
+        stdin: prompt,
+        timeoutMs: undefined
+      });
+      expect(JSON.parse(readFileSync(join(scratch, 'blocked.json'), 'utf8'))).toEqual({ 'codex-team': '2026-10-29T16:10:00.000Z' });
+    });
+
+    it('launches claude-team with expanded home, leaves bare accounts without home env, and reads limit hits by driver', async () => {
+      const { customEnv } = customRoutes();
+      const claude = fakeSpawner(1, { stdout: `${LIMIT_RESULT}\n` });
+      expect(await runHeadless(ioWith(missing), customEnv, seatArgs('claude-x high claude-team'), CLOCK, claude.spawner)).toEqual({
+        err: 'dandelion: claude-team hit its limit; not routed until 2026-10-29T17:00:00.000Z\n',
+        code: 75
+      });
+      expect(claude.spawn.mock.calls[0][0].env).toEqual({ CLAUDE_CONFIG_DIR: '/home/tester/.claude-team', PWD: scratch });
+      const bare = fakeSpawner(0);
+      await runHeadless(ioWith(missing), customEnv, seatArgs('claude-x high claude-bare'), CLOCK, bare.spawner);
+      expect(bare.spawn.mock.calls[0][0].env).toEqual({ PWD: scratch });
+      const agy = fakeSpawner(1, { stderr: 'error: Individual quota reached. Resets in 2h.\n' });
+      expect(await runHeadless(ioWith(missing), customEnv, seatArgs('agy-x high agy-team'), CLOCK, agy.spawner)).toEqual({
+        err: 'dandelion: agy-team hit its limit; not routed until 2026-10-29T16:05:00.000Z\n',
+        code: 75
+      });
+      const grok = fakeSpawner(1, { stderr: "Error: You've reached your usage limit\n" });
+      expect(await runHeadless(ioWith(missing), customEnv, seatArgs('grok-x xhigh grok-team'), CLOCK, grok.spawner)).toEqual({
+        err: 'dandelion: grok-team hit its limit; not routed until 2026-10-29T15:05:00.000Z\n',
+        code: 75
+      });
+      const kimi = fakeSpawner(1, { stdout: `${LIMIT_RESULT}\n` });
+      expect(await runHeadless(ioWith(missing), customEnv, seatArgs('kimi-x max kimi-team'), CLOCK, kimi.spawner)).toEqual({ err: '', code: 1 });
+    });
+
+    it('rejects unknown seat accounts before reading prompt or cwd', async () => {
+      const { customEnv } = customRoutes();
+      const args = ['--headless', '--seat', 'gpt-x high nobody', '--prompt-file', 'p', '--cwd', 'd'];
+      expect(await runHeadless(ioWith(missing), customEnv, args, CLOCK, fakeSpawner().spawner)).toEqual({
+        err: 'dandelion: run: unknown account nobody\n',
+        code: 2
+      });
+    });
+
+    it('never routes an unseated prompt over 120000 bytes to custom kimi or agy accounts', async () => {
+      const { customEnv } = customRoutes();
+      writeFileSync(prompt, 'a'.repeat(120001));
+      probesSpy.mockReturnValueOnce([fakeProbe('kimi-team', 0), fakeProbe('agy-team', 0), fakeProbe('codex-team', 30)]);
+      const routed = fakeSpawner();
+      expect(await runHeadless(ioWith(missing), customEnv, ['--headless', '--prompt-file', prompt, '--cwd', scratch], CLOCK, routed.spawner)).toEqual({ err: '', code: 0 });
+      expect(routed.spawn.mock.calls[0][0].command).toBe('codex');
+      probesSpy.mockReturnValueOnce([fakeProbe('kimi-team', 0), fakeProbe('agy-team', 0)]);
+      const none = fakeSpawner();
+      expect(await runHeadless(ioWith(missing), customEnv, ['--headless', '--prompt-file', prompt, '--cwd', scratch], CLOCK, none.spawner)).toEqual({ err: 'none\n', code: 1 });
+      expect(none.spawn).not.toHaveBeenCalled();
+    });
+
+    it('guards custom kilo-driver accounts for both --seat and unseated runs, excluding all kilo accounts on failure', async () => {
+      const { customEnv } = customRoutes();
+      const lowSeat = fakeSpawner();
+      expect(await runHeadless(ioWith(kiloAt(10)), customEnv, seatArgs('kilo-x max kilo-team'), CLOCK, lowSeat.spawner)).toEqual({
+        err: 'dandelion: kilo balance at or below $10\n',
+        code: 1
+      });
+      expect(lowSeat.spawn).not.toHaveBeenCalled();
+      probesSpy.mockReturnValueOnce([kiloProbeEntry('kilo-team', 14.15), kiloProbeEntry('kilo-backup', 14.15)]);
+      const lowRouted = fakeSpawner();
+      expect(await runHeadless(ioWith(kiloAt(10)), customEnv, ['--headless', '--prompt-file', prompt, '--cwd', scratch], CLOCK, lowRouted.spawner)).toEqual({ err: 'none\n', code: 1 });
+      expect(lowRouted.spawn).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -1110,7 +1110,23 @@ describe('main', () => {
     expect(route).toMatch(/Ineligible, unavailable and failed accounts are skipped/);
     expect(route).toContain('a tie goes to the account listed earlier in `accounts` order in `routes.json`');
     expect(route).toMatch(/both `route` and `route --high` print `<line> <provider id>`/);
-    expect(route).toMatch(/`claude-work` means launching claude with `CLAUDE_CONFIG_DIR` set to `DANDELION_CLAUDE_WORK_CONFIG_DIR` \(default `~\/\.claude-work`\)/);
+    expect(route).toContain('launch by its `driver` and optional `home`');
+    expect(route).toContain('`CLAUDE_CONFIG_DIR` to the expanded `home`');
+    expect(route).toContain('`CODEX_HOME` to the expanded `home`');
+    expect(route).toContain('`DANDELION_CLAUDE_WORK_CONFIG_DIR`, `DANDELION_CLAUDE_ANIMUS_CONFIG_DIR` and `DANDELION_CODEX_ANIMUS_HOME` have no effect on launches.');
+    expect(route).toContain('picking its reader by the configured account\'s `driver` in `routes.json`');
+    expect(route).toContain('Accounts on other drivers are never held by their output.');
+    expect(commands).toContain('read by the account\'s configured `driver` in `routes.json`');
+    const seats = readme.split('## Seats')[1].split('## ')[0];
+    expect(seats).toContain('`--seat` accepts exactly the account ids configured in `routes.json`\'s `accounts` array');
+    expect(seats).toContain('(`kimi`- and `agy`-driver accounts as shipped, whatever their id)');
+    expect(seats).toContain('Limit hits: chosen by the configured account\'s `driver` in `routes.json`.');
+    expect(seats).toContain('A `--seat` on any `kilo`-driver account runs another `kilo profile --json` first');
+    const ledger = readme.split('## Env-var Ledger')[1];
+    for (const variable of ['DANDELION_CODEX_ANIMUS_HOME', 'DANDELION_CLAUDE_WORK_CONFIG_DIR', 'DANDELION_CLAUDE_ANIMUS_CONFIG_DIR']) {
+      expect(ledger).toMatch(new RegExp(`^- \`${variable}\` - .*Launches ignore it and read each account's \`home\` from \`routes\\.json\` instead\\.$`, 'm'));
+    }
+    expect(ledger).not.toContain('by the probe and by `dandelion run`');
   });
 
   it('README documents route eligibility', () => {
@@ -1391,5 +1407,129 @@ describe('runIfMain run --headless', () => {
     const { proc, output } = procOf(['node', MAIN, '--help'], true, true);
     await runIfMain(MAIN_URL, MAIN, routeIo, proc);
     expect(output().split('\n')).toContain('  dandelion run --headless --prompt-file <path> --cwd <dir>');
+  });
+
+  it('launches codex-team headless through src/main.ts, blocks on limit stderr, holds via hit, rejects unknown seats, and refuses low kilo-team seats', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'dandelion-driver-cli-')));
+    try {
+      const bin = join(dir, 'bin');
+      const cwd = join(dir, 'work');
+      const codexHome = join(dir, 'codex-home');
+      mkdirSync(bin);
+      mkdirSync(cwd);
+      mkdirSync(codexHome);
+      linkNodeAndShell(bin);
+      const record = join(dir, 'record.json');
+      writeFixture(
+        bin,
+        'codex',
+        [
+          `exec "${process.execPath}" -e '`,
+          'const fs = require("node:fs");',
+          'const input = fs.readFileSync(0, "utf8");',
+          `fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(1), codexHome: process.env.CODEX_HOME, pwd: process.env.PWD, cwd: process.cwd(), stdin: input }));`,
+          'if (process.env.FAIL_LIMIT === "1") { process.stderr.write("You\\u0027ve hit your usage limit. Please try again in 2 hours 5 minutes.\\ntokens used\\n123\\n"); process.exit(1); }',
+          '\' -- "$@"'
+        ].join('\n')
+      );
+      writeFixture(bin, 'kilo', 'printf \'{"balance":10}\\n\'');
+      const shipped = JSON.parse(readFileSync('routes.json', 'utf8'));
+      const routesFile = join(dir, 'routes.json');
+      writeFileSync(routesFile, JSON.stringify({
+        accounts: [
+          { id: 'codex-team', driver: 'codex', home: codexHome },
+          { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+          { id: 'kilo-team', driver: 'kilo' }
+        ],
+        route: {
+          'codex-team': { standard: 'gpt-x high', max: 'gpt-x xhigh' },
+          'claude-team': { standard: 'claude-x high', max: 'claude-x max' },
+          'kilo-team': { standard: 'kilo-x max', max: 'kilo-x max' }
+        },
+        high: shipped.high,
+        headless: { codex: shipped.headless.codex, kilo: { before: ['run'], after: ['{prompt}'], stdin: false } }
+      }));
+      const promptFile = join(dir, 'p');
+      writeFileSync(promptFile, 'hello prompt');
+      const stateFile = join(dir, 'state', 'eligibility.json');
+      const baseEnv: NodeJS.ProcessEnv = { HOME: dir, PATH: bin, DANDELION_ROUTES_FILE: routesFile, DANDELION_STATE_FILE: stateFile };
+
+      const ok = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'gpt-x high codex-team', '--prompt-file', promptFile, '--cwd', cwd], { env: baseEnv, encoding: 'utf8' });
+      expect([ok.status, ok.stderr]).toEqual([0, '']);
+      expect(JSON.parse(readFileSync(record, 'utf8'))).toEqual({
+        argv: ['exec', '--model', 'gpt-x', '-c', 'model_reasoning_effort=high', '--dangerously-bypass-approvals-and-sandbox', '-'],
+        codexHome,
+        pwd: cwd,
+        cwd,
+        stdin: 'hello prompt'
+      });
+
+      const before = Date.now();
+      const limited = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'gpt-x high codex-team', '--prompt-file', promptFile, '--cwd', cwd], { env: { ...baseEnv, FAIL_LIMIT: '1' }, encoding: 'utf8' });
+      const blockedPath = join(dir, 'state', 'blocked.json');
+      const blockedUntilIso = JSON.parse(readFileSync(blockedPath, 'utf8'))['codex-team'];
+      expect(limited.status).toBe(75);
+      expect(limited.stderr).toContain(`dandelion: codex-team hit its limit; not routed until ${blockedUntilIso}\n`);
+      const spanMs = (2 * 60 + 5) * 60 * 1000;
+      expect(Date.parse(blockedUntilIso) - before).toBeGreaterThanOrEqual(spanMs);
+      expect(Date.parse(blockedUntilIso) - Date.now()).toBeLessThanOrEqual(spanMs);
+
+      rmSync(blockedPath);
+      const outFile = join(dir, 'limit.log');
+      writeFileSync(outFile, "You've hit your usage limit. Please try again in 2 hours 5 minutes.\n");
+      const hitBefore = Date.now();
+      const hit = spawnSync(process.execPath, [MAIN, 'hit', 'codex-team', '--output', outFile], { env: baseEnv, encoding: 'utf8' });
+      const hitUntilIso = JSON.parse(readFileSync(blockedPath, 'utf8'))['codex-team'];
+      expect([hit.status, hit.stdout, hit.stderr]).toEqual([0, `codex-team hit its limit; not routed until ${hitUntilIso}\n`, '']);
+      expect(Date.parse(hitUntilIso) - hitBefore).toBeGreaterThanOrEqual(spanMs);
+      expect(Date.parse(hitUntilIso) - Date.now()).toBeLessThanOrEqual(spanMs);
+
+      const unknown = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'gpt-x high nobody', '--prompt-file', 'p', '--cwd', 'd'], { env: baseEnv, encoding: 'utf8' });
+      expect([unknown.status, unknown.stderr]).toEqual([2, 'dandelion: run: unknown account nobody\n']);
+
+      const lowKilo = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'kilo-x max kilo-team', '--prompt-file', promptFile, '--cwd', cwd], { env: baseEnv, encoding: 'utf8' });
+      expect([lowKilo.status, lowKilo.stderr]).toEqual([1, 'dandelion: kilo balance at or below $10\n']);
+
+      const claudeRecord = join(dir, 'claude-record.json');
+      writeFixture(
+        bin,
+        'claude',
+        [
+          `exec "${process.execPath}" -e '`,
+          'const fs = require("node:fs");',
+          `fs.writeFileSync(${JSON.stringify(claudeRecord)}, JSON.stringify({ argv: process.argv.slice(1), hasClaudeDir: "CLAUDE_CONFIG_DIR" in process.env, claudeDir: process.env.CLAUDE_CONFIG_DIR ?? null, hasCodexHome: "CODEX_HOME" in process.env }));`,
+          'if (process.env.FAIL_CLAUDE === "1") { process.stdout.write(JSON.stringify({ type: "result", is_error: true, result: "You\\u0027ve hit your usage limit · resets 5pm (Europe/London)" }) + "\\n"); process.exit(1); }',
+          '\' -- "$@"'
+        ].join('\n')
+      );
+      writeFileSync(routesFile, JSON.stringify({
+        accounts: [
+          { id: 'claude-team', driver: 'claude', home: '~/.claude-team' },
+          { id: 'claude-bare', driver: 'claude' }
+        ],
+        route: {
+          'claude-team': { standard: 'claude-x high', max: 'claude-x max' },
+          'claude-bare': { standard: 'claude-x high', max: 'claude-x max' }
+        },
+        high: shipped.high,
+        headless: { claude: shipped.headless.claude }
+      }));
+      const legacyEnv = { ...baseEnv, DANDELION_CLAUDE_WORK_CONFIG_DIR: '/bad/work', DANDELION_CLAUDE_ANIMUS_CONFIG_DIR: '/bad/animus', DANDELION_CODEX_ANIMUS_HOME: '/bad/codex' };
+      const claudeLimited = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'claude-x high claude-team', '--prompt-file', promptFile, '--cwd', cwd], { env: { ...legacyEnv, FAIL_CLAUDE: '1' }, encoding: 'utf8' });
+      expect(claudeLimited.status).toBe(75);
+      expect(JSON.parse(readFileSync(claudeRecord, 'utf8'))).toEqual({
+        argv: ['--model', 'claude-x', '--effort', 'high', '-p', '--output-format', 'json', '--dangerously-skip-permissions'],
+        hasClaudeDir: true,
+        claudeDir: join(dir, '.claude-team'),
+        hasCodexHome: false
+      });
+      const claudeUntil = JSON.parse(readFileSync(blockedPath, 'utf8'))['claude-team'];
+      expect(claudeLimited.stderr).toBe(`dandelion: claude-team hit its limit; not routed until ${claudeUntil}\n`);
+      const claudeBare = spawnSync(process.execPath, [MAIN, 'run', '--headless', '--seat', 'claude-x high claude-bare', '--prompt-file', promptFile, '--cwd', cwd], { env: legacyEnv, encoding: 'utf8' });
+      expect([claudeBare.status, claudeBare.stderr]).toEqual([0, '']);
+      expect(JSON.parse(readFileSync(claudeRecord, 'utf8'))).toMatchObject({ hasClaudeDir: false, claudeDir: null, hasCodexHome: false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

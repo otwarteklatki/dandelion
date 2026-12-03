@@ -130,7 +130,7 @@ function startSession(overrides: SessionOverrides = {}) {
     replace: viewReplace
   });
   const viewSaved = () => viewReplace.mock.calls.map(([, text]) => JSON.parse(text));
-  const finished = startLive({ probes: probes.map(({ probe }) => probe), env, launchOf: (line) => launchOf(line, [], env, '/home/u'), keyboard, signals, screen, stopChildren, eligibility, hidden, view, history, snapshot, routes, zone, notifier, clipboard, spawner, statusProbe, providerStatusProbes, freshKiloBalance });
+  const finished = startLive({ probes: probes.map(({ probe }) => probe), env, launchOf: (line) => launchOf(line, [], (routes.lines as NonNullable<Routes['lines']>).accounts, '/home/u'), keyboard, signals, screen, stopChildren, eligibility, hidden, view, history, snapshot, routes, zone, notifier, clipboard, spawner, statusProbe, providerStatusProbes, freshKiloBalance });
   const frames = () => writes.filter((text) => text.startsWith(CLEAR)).map((text) => text.slice(CLEAR.length));
   const settleRound = async (round: number, overrides: Record<string, Usage> = {}) => {
     probes.forEach(({ probe, calls }) => calls[round].resolve(overrides[probe.id] ?? usageOf(probe.id, calls[round].now)));
@@ -2339,7 +2339,7 @@ describe('external eligibility changes', () => {
     session.disk.text = '{"claude": false}';
     session.press('l');
     await vi.advanceTimersByTimeAsync(0);
-    expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: '/work' } });
+    expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: '/home/u/.claude-work' } });
     session.press('q');
     await session.finished;
   });
@@ -2505,18 +2505,57 @@ describe('re-probe after a reset', () => {
     const summary = (session: ReturnType<typeof startSession>) => session.lastFrame().split('\n')[1];
     const WORK_ENV = { NO_COLOR: '1', DANDELION_CLAUDE_WORK_CONFIG_DIR: '/work' };
 
-    it('launches the route line with l and the route --high line with L, as dandelion run does', async () => {
+    it('launches the route line with l and the route --high line with L, using routes.json home and ignoring legacy env vars', async () => {
       const session = startSession({ ids: ['claude-work'], env: WORK_ENV });
       await session.settleRound(0);
       session.press('l');
       await vi.advanceTimersByTimeAsync(0);
-      expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: '/work' } });
+      expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-a', '--effort', 'high'], env: { CLAUDE_CONFIG_DIR: '/home/u/.claude-work' } });
       session.press('L');
       await vi.advanceTimersByTimeAsync(0);
       expect(session.spawner.spawn).toHaveBeenCalledTimes(2);
-      expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-h1', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: '/work' } });
+      expect(session.spawner.spawn).toHaveBeenLastCalledWith({ command: 'claude', args: ['--model', 'model-h1', '--effort', 'max'], env: { CLAUDE_CONFIG_DIR: '/home/u/.claude-work' } });
       session.press('q');
       await session.finished;
+    });
+
+    it('launches a custom configured account by driver and home with l and L, and checks fresh Kilo balance for custom kilo accounts', async () => {
+      const teamRoutes: Routes = {
+        lines: {
+          accounts: [
+            { id: 'codex-team', driver: 'codex', home: '/cfg/codex-team' },
+            { id: 'kilo-team', driver: 'kilo' },
+            { id: 'kilo-backup', driver: 'kilo' }
+          ],
+          route: {
+            'codex-team': { standard: 'gpt-x high', max: 'gpt-x xhigh' },
+            'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' },
+            'kilo-backup': { standard: 'vendor/model-b max', max: 'vendor/model-b max' }
+          },
+          high: LINES.high
+        }
+      };
+      const codexSession = startSession({ ids: ['codex-team'], routes: teamRoutes });
+      await codexSession.settleRound(0);
+      codexSession.press('l');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(codexSession.spawner.spawn).toHaveBeenLastCalledWith({ command: 'codex', args: ['--model', 'gpt-x', '-c', 'model_reasoning_effort=high'], env: { CODEX_HOME: '/cfg/codex-team' } });
+      codexSession.press('L');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(codexSession.spawner.spawn).toHaveBeenLastCalledWith({ command: 'codex', args: ['--model', 'model-i', '-c', 'model_reasoning_effort=xhigh'], env: { CODEX_HOME: '/cfg/codex-team' } });
+      codexSession.press('q');
+      await codexSession.finished;
+
+      const freshKiloBalance = vi.fn(async () => 10);
+      const kiloSession = startSession({ ids: ['kilo-team', 'kilo-backup'], routes: teamRoutes, freshKiloBalance });
+      await kiloSession.settleRound(0, { 'kilo-team': { ...kiloBalance(14.15), id: 'kilo-team' }, 'kilo-backup': { ...kiloBalance(14.15), id: 'kilo-backup' } });
+      kiloSession.press('l');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(freshKiloBalance).toHaveBeenCalledTimes(1);
+      expect(kiloSession.spawner.spawn).not.toHaveBeenCalled();
+      expect(summary(kiloSession)).toBe('nothing to launch');
+      kiloSession.press('q');
+      await kiloSession.finished;
     });
 
     it('runs in the foreground, starts no round meanwhile, then restores and starts one full round', async () => {
