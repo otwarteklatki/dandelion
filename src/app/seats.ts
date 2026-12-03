@@ -1,8 +1,8 @@
-import { ACCOUNT_IDS, type SeatsOutputRequest } from '../render/index.ts';
+import type { SeatsOutputRequest } from '../render/index.ts';
 import { tokenize, valuesOf, type Tokens } from './args.ts';
 import { isMaxAge } from './launch.ts';
 
-type SeatsArgs = Omit<SeatsOutputRequest, 'now' | 'zone'> & { maxAge?: number };
+export type SeatsArgs = Omit<SeatsOutputRequest, 'now' | 'zone'> & { maxAge?: number };
 
 type Parsed = { args: SeatsArgs; problem?: undefined } | { args?: undefined; problem: string };
 
@@ -29,19 +29,11 @@ function modeProblem({ switches }: Tokens): string | undefined {
   return switches.includes('--pack') && switches.includes('--spread') ? '--pack and --spread cannot be combined' : undefined;
 }
 
-function accountProblem(id: string): string | undefined {
-  return ACCOUNT_IDS.includes(id) ? undefined : `unknown account ${id}`;
-}
-
-function idsProblem(_flag: string, value: string): string | undefined {
-  return value.split(',').map(accountProblem).find((problem) => problem !== undefined);
-}
-
 function countItemProblem(flag: string, item: string, max: number): string | undefined {
   const match = /^([^=]*)=(.*)$/.exec(item);
   if (match === null) return `${flag} needs <id>=<n>[,<id>=<n>...], not ${item}`;
-  const [, id, count] = match;
-  return accountProblem(id) ?? (isWholeIn(count, 0, max) ? undefined : `${flag} ${item}: n must be a whole number from 0 to ${max}`);
+  const [, , count] = match;
+  return isWholeIn(count, 0, max) ? undefined : `${flag} ${item}: n must be a whole number from 0 to ${max}`;
 }
 
 function countsProblem(max: number): (flag: string, value: string) => string | undefined {
@@ -52,16 +44,14 @@ function tripProblem(flag: string, value: string): string | undefined {
   return isWholeIn(value, MIN_TRIP, MAX_TRIP) ? undefined : `${flag} must be a whole percent from ${MIN_TRIP} to ${MAX_TRIP}, not ${value}`;
 }
 
-const VALUE_PROBLEMS: Record<string, (flag: string, value: string) => string | undefined> = {
+const VALUE_PROBLEMS: Partial<Record<string, (flag: string, value: string) => string | undefined>> = {
   '--held': countsProblem(MAX_HELD),
   '--cap': countsProblem(MAX_CAP),
-  '--include': idsProblem,
-  '--exclude': idsProblem,
   '--trip': tripProblem
 };
 
 function valuesProblem({ values }: Tokens): string | undefined {
-  return values.map(([flag, value]) => VALUE_PROBLEMS[flag](flag, value)).find((problem) => problem !== undefined);
+  return values.map(([flag, value]) => VALUE_PROBLEMS[flag]?.(flag, value)).find((problem) => problem !== undefined);
 }
 
 function firstProblem(tokens: Tokens): string | undefined {
@@ -101,4 +91,13 @@ export function parseSeatsArgs(args: string[]): Parsed {
   const tokens = tokenize(args, { switches: SWITCHES, valued: VALUED, maxAge: true });
   const problem = firstProblem(tokens);
   return problem === undefined ? { args: seatsArgsOf(tokens) } : { problem };
+}
+
+function seatsIds(args: SeatsArgs): string[] {
+  return [...Object.keys(args.held), ...Object.keys(args.cap), ...args.include, ...args.exclude];
+}
+
+export function seatsAccountProblem(args: SeatsArgs, accountIds: readonly string[]): string | undefined {
+  const unknown = seatsIds(args).find((id) => !accountIds.includes(id));
+  return unknown === undefined ? undefined : `unknown account ${unknown}`;
 }

@@ -11,7 +11,6 @@ const SECTIONS = {
   swarm: {
     trip: 80,
     minLeft: 5,
-    exclude: ['claude-work', 'claude-animus', 'codex-animus'],
     cap: { claude: 4, codex: 3, cursor: 3, agy: 3, kilo: 1, default: 2 },
     burnPerSeatHour: { default: 10 }
   },
@@ -50,7 +49,6 @@ describe('routes.json swarm, lab and headless sections', () => {
     ['a fractional minLeft', withSections((value) => Object.assign(swarmPart(value), { minLeft: 2.5 }))],
     ['minLeft 0 and 100', withSections((value) => Object.assign(swarmPart(value), { minLeft: 0, burnPerSeatHour: { default: 100, kilo: 0 } }))],
     ['caps of 0 and 20', withSections((value) => Object.assign(swarmPart(value), { cap: { claude: 0, default: 20 } }))],
-    ['an empty exclude', withSections((value) => Object.assign(swarmPart(value), { exclude: [] }))],
     ['a lab key named like an object method', withSections((value) => Object.assign(value.lab, { toString: 'lab-c' }))],
     ['every headless command', withSections((value) => Object.assign(value, { headless: Object.fromEntries(['claude', 'codex', 'cursor-agent', 'agy', 'kimi', 'grok', 'junie', 'hermes', 'kilo'].map((command) => [command, { before: [], after: ['{prompt}'], stdin: false }])) }))]
   ])('accepts %s', (_case, value) => {
@@ -71,9 +69,7 @@ describe('routes.json swarm, lab and headless sections', () => {
     ['a negative minLeft', withSections((value) => Object.assign(swarmPart(value), { minLeft: -1 })), 'swarm.minLeft is not a number from 0 to 100'],
     ['a minLeft above 100', withSections((value) => Object.assign(swarmPart(value), { minLeft: 101 })), 'swarm.minLeft is not a number from 0 to 100'],
     ['a minLeft as a string', withSections((value) => Object.assign(swarmPart(value), { minLeft: '5' })), 'swarm.minLeft is not a number from 0 to 100'],
-    ['exclude as a string', withSections((value) => Object.assign(swarmPart(value), { exclude: 'claude-work' })), 'swarm.exclude is not a list of account ids'],
-    ['exclude with an unknown id', withSections((value) => Object.assign(swarmPart(value), { exclude: ['claude-wrok'] })), 'swarm.exclude is not a list of account ids'],
-    ['exclude with a number', withSections((value) => Object.assign(swarmPart(value), { exclude: [1] })), 'swarm.exclude is not a list of account ids'],
+    ['swarm.exclude present', withSections((value) => Object.assign(swarmPart(value), { exclude: ['claude-work'] })), 'unknown key swarm.exclude'],
     ['cap not an object', withSections((value) => Object.assign(swarmPart(value), { cap: [2] })), 'swarm.cap is not a JSON object'],
     ['a cap for an unknown account', withSections((value) => Object.assign(swarmPart(value), { cap: { claudee: 2 } })), 'unknown key swarm.cap.claudee'],
     ['a cap above 20', withSections((value) => Object.assign(swarmPart(value), { cap: { claude: 21 } })), 'swarm.cap.claude is not a whole number from 0 to 20'],
@@ -118,8 +114,13 @@ describe('swarmOf', () => {
     });
   });
 
-  it('takes every swarm value from a full section', () => {
-    expect(swarmOf({ ...FIXTURE, ...SECTIONS })).toEqual({ ...SECTIONS.swarm, lab: SECTIONS.lab, headless: SECTIONS.headless });
+  it('takes every swarm value from a full section and reads exclusions from accounts', () => {
+    const excluded: RouteLines = {
+      ...FIXTURE,
+      accounts: FIXTURE.accounts.map((account) => (['claude-work', 'claude-animus', 'codex-animus'].includes(account.id) ? { ...account, swarm: false } : account)),
+      ...SECTIONS
+    };
+    expect(swarmOf(excluded)).toEqual({ ...SECTIONS.swarm, exclude: ['claude-work', 'claude-animus', 'codex-animus'], lab: SECTIONS.lab, headless: SECTIONS.headless });
   });
 });
 
@@ -128,7 +129,7 @@ const MIDNIGHT = '2026-10-30T00:00:00.000Z';
 const HOUR_MS = 3600000;
 const COMMANDS = ['claude', 'codex', 'cursor-agent', 'agy', 'kimi', 'grok', 'junie', 'hermes', 'kilo'];
 const TEMPLATE = { before: [], after: ['-p'], stdin: true };
-const ACCOUNTS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
+const ACCOUNTS = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
 const LINES: RouteLines = { ...FIXTURE, lab: { 'model-': 'lab-a', 'vendor/': 'lab-b' }, headless: Object.fromEntries(COMMANDS.map((command) => [command, TEMPLATE])) };
 
 type Window = UsageWindow;
@@ -189,11 +190,19 @@ function withSwarm(swarm: RouteLines['swarm'], lines: RouteLines = LINES): Route
   return { ...lines, swarm };
 }
 
-const SHIPPED_SWARM = SECTIONS.swarm;
+function withExcluded(ids: string[], lines: RouteLines = LINES): RouteLines {
+  return { ...lines, accounts: lines.accounts.map((account) => (ids.includes(account.id) ? { ...account, swarm: false } : account)) };
+}
+
+function withLimit(id: string, limit: number, lines: RouteLines = LINES): RouteLines {
+  return { ...lines, accounts: lines.accounts.map((account) => (account.id === id ? { ...account, limit } : account)) };
+}
+
+const SHIPPED_EXCLUDED = withExcluded(['claude-work', 'claude-animus', 'codex-animus'], withSwarm(SECTIONS.swarm));
 
 describe('seatsDecision skip rules', () => {
   it.each<[string, ProviderUsage[], Partial<SeatsRequest>, RouteLines, string[], string, string, string | undefined]>([
-    ['the shipped exclude', [rw('claude-work', 10, 10)], {}, withSwarm(SHIPPED_SWARM), [], 'claude-work', 'excluded', 'excluded'],
+    ['the shipped exclude', [rw('claude-work', 10, 10)], {}, SHIPPED_EXCLUDED, [], 'claude-work', 'excluded', 'excluded'],
     ['--exclude', [rw('codex', 10, 10)], { exclude: ['codex'] }, LINES, [], 'codex', 'excluded', 'excluded'],
     ['routing off', [rw('agy', 10, 10)], {}, LINES, ['agy'], 'agy', 'ineligible', 'routing off'],
     ['a failed probe', [down('grok')], {}, LINES, [], 'grok', 'unavailable', 'unavailable'],
@@ -201,7 +210,7 @@ describe('seatsDecision skip rules', () => {
     ['an ok probe with no windows', [ok('codex', [])], {}, LINES, [], 'codex', 'unavailable', 'no usage windows'],
     ['cursor with only its api window', [ok('cursor', [weekly(10, 72, 'api')])], {}, LINES, [], 'cursor', 'unavailable', 'no usage windows'],
     ['kilo not ok', [down('kilo')], {}, LINES, [], 'kilo', 'unavailable', 'unavailable'],
-    ['a route limit', [rw('codex', 10, 76)], {}, { ...LINES, route: { ...LINES.route, codex: { ...LINES.route.codex, limit: 75 } } }, [], 'codex', 'limited', 'limited at 76% (limit 75%)'],
+    ['a route limit', [rw('codex', 10, 76)], {}, withLimit('codex', 75), [], 'codex', 'limited', 'limited at 76% (limit 75%)'],
     ['the swarm trip', [rw('claude', 83, 10)], {}, LINES, [], 'claude', 'tripped', 'tripped at 83%'],
     ['no headless template', [rw('agy', 10, 10)], {}, { ...LINES, headless: { claude: TEMPLATE } }, [], 'agy', 'no-headless', 'no headless template for agy'],
     ['--spread on an account outside the chain', [rw('kimi', 10, 10)], { mode: 'spread' }, LINES, [], 'kimi', 'not-in-chain', 'not in the --high chain'],
@@ -232,14 +241,14 @@ describe('seatsDecision skip rules', () => {
     expect(accountOf(decide([twoTripping], request(1)), 'claude').skip).toEqual({ reason: 'tripped', text: 'tripped at 95%', backAt: inHours(4) });
     const unknown = ok('claude', [{ label: 'session', kind: 'rolling', usedPct: 85 }]);
     expect(accountOf(decide([unknown], request(1)), 'claude').skip).toEqual({ reason: 'tripped', text: 'tripped at 85%' });
-    const limited = { ...LINES, route: { ...LINES.route, codex: { ...LINES.route.codex, limit: 50 } } };
+    const limited = withLimit('codex', 50);
     expect(accountOf(decide([rw('codex', 10, 60)], request(1), limited), 'codex').skip).toEqual({ reason: 'limited', text: 'limited at 60% (limit 50%)', backAt: inHours(72) });
   });
 
   it('skips a blocked account after excluded and ineligible, back when its block ends', () => {
     const blocks = ['codex', 'agy', 'claude-work'].map((id) => ({ id, until: inHours(5) }));
     const usages = [rw('codex', 10, 10), rw('agy', 10, 10), rw('claude-work', 10, 10), rw('claude', 10, 10)];
-    const decision = seatsDecision(withSwarm(SHIPPED_SWARM), usages, request(2), ['agy'], NOW, MIDNIGHT, blocks);
+    const decision = seatsDecision(SHIPPED_EXCLUDED, usages, request(2), ['agy'], NOW, MIDNIGHT, blocks);
     expect(accountOf(decision, 'codex')).toMatchObject({ target: 0, skip: { reason: 'blocked', text: 'hit its limit', backAt: inHours(5) } });
     expect(skipOf(decision, 'agy').reason).toBe('ineligible');
     expect(skipOf(decision, 'claude-work').reason).toBe('excluded');
@@ -247,7 +256,7 @@ describe('seatsDecision skip rules', () => {
   });
 
   it('lets --include lift the shipped exclude for one call', () => {
-    const lines = withSwarm(SHIPPED_SWARM);
+    const lines = SHIPPED_EXCLUDED;
     expect(seatLines(decide([rw('claude-work', 10, 10)], request(2), lines))).toEqual([]);
     expect(seatLines(decide([rw('claude-work', 10, 10)], request(2, { include: ['claude-work'] }), lines))).toEqual(['model-a high claude-work', 'model-a high claude-work']);
     expect(seatLines(decide([rw('claude-work', 10, 10)], request(2, { include: ['claude-work'], exclude: ['claude-work'] }), lines))).toHaveLength(2);
@@ -400,7 +409,7 @@ describe('seatsDecision --spread', () => {
   });
 
   it('puts a rank on its best account, and skips ranks gated at the swarm trip', () => {
-    const lines = withSwarm({ exclude: [] });
+    const lines = withSwarm({});
     const usages = [ok('claude', [rolling(30), weekly(30), weekly(85, 72, 'weekly Fable')]), ok('claude-work', [rolling(5), weekly(5), weekly(5, 72, 'weekly Fable')])];
     expect(decide(usages, spread(2), lines).seats.map(({ line }) => line)).toEqual(['model-h1 max claude-work', 'model-a max claude-work']);
     expect(decide(usages, spread(3), lines).seats.map(({ line }) => line)).toEqual(['model-h1 max claude-work', 'model-a max claude-work', 'model-a max claude']);
@@ -451,7 +460,7 @@ describe('renderSeats', () => {
     expect(code).toBe(0);
     const lines = out.trimEnd().split('\n');
     expect(lines.slice(0, 3)).toEqual(['model-i high codex', '# skip claude: tripped at 83%, back Thu 13:00', '# skip claude-work: unavailable']);
-    expect(lines.filter((line) => line.startsWith('# skip '))).toHaveLength(13);
+    expect(lines.filter((line) => line.startsWith('# skip '))).toHaveLength(11);
     expect(output([], { why: true }).out.split('\n')[0]).toBe('none');
   });
 
@@ -478,12 +487,49 @@ describe('renderSeats', () => {
     expect(claude.skip).toEqual({ reason: 'tripped', text: 'tripped at 83%, back Thu 13:00', backAt: inHours(3) });
     const grok = object.accounts.find((account: { id: string }) => account.id === 'grok');
     expect(grok.skip).toEqual({ reason: 'unavailable', text: 'unavailable', backAt: null });
-    expect(object.accounts).toHaveLength(14);
+    expect(object.accounts).toHaveLength(12);
   });
 
   it('prints the JSON with an empty seats list and exits 1 when nothing can take a seat', () => {
     const { out, code } = output([], { json: true, mode: 'spread' });
     expect(code).toBe(1);
     expect(JSON.parse(out)).toMatchObject({ mode: 'spread', seats: [] });
+  });
+
+  it('applies driver rules to custom accounts: commands, kilo cap 1, chain membership, and swarm false', () => {
+    const teamLines: RouteLines = {
+      ...LINES,
+      accounts: [
+        ...LINES.accounts,
+        { id: 'claude-team', driver: 'claude', swarm: false },
+        { id: 'codex-team', driver: 'codex' },
+        { id: 'cursor-team', driver: 'cursor' },
+        { id: 'junie-team', driver: 'junie' },
+        { id: 'kilo-team', driver: 'kilo' }
+      ],
+      route: {
+        ...LINES.route,
+        'claude-team': { standard: 'model-a high', max: 'model-a max' },
+        'codex-team': { standard: 'model-i high', max: 'model-i xhigh' },
+        'cursor-team': { standard: 'model-f', max: 'model-f' },
+        'junie-team': { standard: 'model-g high', max: 'model-g high' },
+        'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' }
+      }
+    };
+    const kiloTeam = (amount: number): ProviderUsage => ok('kilo-team', [], { balance: { amount, currency: '$' } });
+    const excluded = decide([rw('claude-team', 10, 10)], request(2), teamLines);
+    expect(skipOf(excluded, 'claude-team')).toEqual({ reason: 'excluded', text: 'excluded' });
+    const included = decide([rw('claude-team', 10, 10), ok('cursor-team', [weekly(10, 72, 'total'), weekly(95, 72, 'api')])], request(4, { include: ['claude-team'] }), teamLines);
+    expect(included.seats.find(({ account }) => account === 'claude-team')?.command).toBe('claude');
+    expect(included.seats.find(({ account }) => account === 'cursor-team')?.command).toBe('cursor-agent');
+    const kiloFallback = decide([kiloTeam(14.15)], request(5), withSwarm({ cap: { default: 4 } }, teamLines));
+    expect(kiloFallback.seats).toHaveLength(1);
+    expect(kiloFallback.seats[0]).toMatchObject({ account: 'kilo-team', command: 'kilo', kind: 'balance' });
+    expect(accountOf(kiloFallback, 'kilo-team')).toMatchObject({ cap: 1, target: 1, balance: 14.15 });
+    expect(accountOf(decide([kiloTeam(14.15)], request(5), withSwarm({ cap: { 'kilo-team': 3 } }, teamLines)), 'kilo-team')).toMatchObject({ cap: 3, target: 3 });
+    const kiloSpread = decide([kiloTeam(14.15)], request(2, { mode: 'spread' }), teamLines);
+    expect(skipOf(kiloSpread, 'kilo-team')).toEqual({ reason: 'not-in-chain', text: 'not in the --high chain' });
+    const kiloWhy = renderSeats(teamLines, [kiloTeam(9)], [], { ...request(1), now: NOW, zone: ZONE, json: false, why: true });
+    expect(kiloWhy.out).toContain('# skip kilo-team: balance $9.00, needs above $10.00\n');
   });
 });

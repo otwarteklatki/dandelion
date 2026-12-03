@@ -1,4 +1,4 @@
-import { elapsedFraction, formatCountdown, formatResetAt, isStale, printable, projectFull, routeDecision, usageClass, type Balance, type ClaudeStatus, type HistorySample, type Limits, type ProviderUsage, type UsageWindow } from '../domain/index.ts';
+import { accountHold, elapsedFraction, formatCountdown, formatResetAt, isStale, printable, projectFull, usageClass, type Balance, type ClaudeStatus, type HistorySample, type Limits, type ProviderUsage, type UsageWindow } from '../domain/index.ts';
 
 export const WIDTH = 72;
 const GAUGE_CELLS = 20;
@@ -208,8 +208,8 @@ function trippedLabel({ flag, backAt }: HeldFlag, now: string, zone: string): st
 }
 
 function heldOf(usage: OkUsage, now: string, marks: PanelMarks): HeldFlag | undefined {
-  const { limited, tripped } = routeDecision([usage], now, now, [], marks.limits ?? {}).skipped;
-  return [...limited.map(({ backAt }) => ({ flag: LIMITED, backAt })), ...tripped.map(({ backAt }) => ({ flag: TRIPPED, backAt }))][0];
+  const held = accountHold(usage, now, marks.limits ?? {});
+  return held === undefined ? undefined : { flag: held.kind === 'limited' ? LIMITED : TRIPPED, backAt: held.backAt };
 }
 
 function trippedFlag(usage: OkUsage, now: string, marks: PanelMarks): string | undefined {

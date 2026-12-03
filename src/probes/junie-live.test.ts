@@ -13,7 +13,7 @@ const AUTH = JSON.stringify({ secrets: [
   { key: 'jb-account-stored', secret: JSON.stringify({ jbAccount: { refresh_token: REFRESH, access_token: 'expired' } }) }
 ] });
 const OLD = JSON.stringify({ completion: { endedAtMs: Date.parse(NOW) - 60000, quota: { type: 'TaskQuotaSnapshot.JetBrains', balanceLeft: 25549 } } });
-const LINES: RouteLines = { route: { junie: { standard: 'junie-model high', max: 'junie-model high' } }, high: {} };
+const LINES: RouteLines = { accounts: [{ id: 'junie', driver: 'junie' }], route: { junie: { standard: 'junie-model high', max: 'junie-model high' } }, high: {} };
 
 function response(body: unknown): FetchOutcome {
   return { status: 200, body: JSON.stringify(body) };

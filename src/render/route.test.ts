@@ -3,11 +3,24 @@ import type { ProviderUsage, RouteLines, Routes } from '../domain/index.ts';
 import { renderLine, renderRoute, renderRoutesFault, renderSnapshot, renderWaybar, type RouteRequest } from './route.ts';
 
 const LINES: RouteLines = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'claude-work', driver: 'claude', home: '~/.claude-work' },
+    { id: 'claude-animus', driver: 'claude', home: '~/.claude-animus' },
+    { id: 'agy', driver: 'agy' },
+    { id: 'kimi', driver: 'kimi' },
+    { id: 'grok', driver: 'grok' },
+    { id: 'codex', driver: 'codex' },
+    { id: 'codex-animus', driver: 'codex', home: '~/.codex-animus' },
+    { id: 'cursor', driver: 'cursor' },
+    { id: 'junie', driver: 'junie' },
+    { id: 'hermes', driver: 'hermes' },
+    { id: 'kilo', driver: 'kilo' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     'claude-work': { standard: 'model-a high', max: 'model-a max' },
     'claude-animus': { standard: 'model-a high', max: 'model-a max' },
-    'claude-deepseek': { standard: 'vendor/model-o max', max: 'vendor/model-o max' },
     agy: { standard: 'model-c high', max: 'model-c max' },
     kimi: { standard: 'model-d max', max: 'model-d max' },
     grok: { standard: 'model-e xhigh', max: 'model-e xhigh' },
@@ -76,7 +89,7 @@ describe('renderRoute', () => {
 
     it('names the evaporating window and its local reset time', () => {
       const usages = [usage('kimi', ['weekly', 'weekly', 59, SOON]), usage('claude', ['weekly', 'weekly', 10, LATER])];
-      expect(why(usages, [], 'headroom')).toEqual({ out: 'model-d max kimi\nevaporation: kimi weekly 41% left resets 20:00 before midnight\nunavailable: claude-work, claude-animus, claude-deepseek, claude-ollama, agy, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n', err: '', code: 0 });
+      expect(why(usages, [], 'headroom')).toEqual({ out: 'model-d max kimi\nevaporation: kimi weekly 41% left resets 20:00 before midnight\nunavailable: claude-work, claude-animus, agy, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n', err: '', code: 0 });
     });
 
     it('leads with headroom when the only evaporating-looking weekly is fully used', () => {
@@ -88,29 +101,36 @@ describe('renderRoute', () => {
     it('names the binding headroom, the other accounts and every skipped account', () => {
       const usages = [usage('claude', ['weekly', 'weekly', 37, LATER]), usage('claude-work', ['session', 'rolling', 92], ['weekly', 'weekly', 10, LATER]), usage('agy', ['weekly', 'weekly', 78, LATER]), usage('grok', ['weekly', 'weekly', 1, LATER]), DOWN];
       expect(why(usages, ['grok'], 'headroom').out).toBe(
-        'model-a high claude\nheadroom: claude binding 63% left (agy 22%)\ntripped: claude-work (session 92%); ineligible: grok; unavailable: claude-animus, claude-deepseek, claude-ollama, kimi, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
+        'model-a high claude\nheadroom: claude binding 63% left (agy 22%)\ntripped: claude-work (session 92%); ineligible: grok; unavailable: claude-animus, kimi, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
       );
     });
 
     it('omits the others when the chosen account stands alone and the skipped line when nothing was skipped', () => {
-      const all = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes'].map((id) => usage(id, ['weekly', 'weekly', 50, LATER]));
+      const all = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes'].map((id) => usage(id, ['weekly', 'weekly', 50, LATER]));
       const kilo: ProviderUsage = { id: 'kilo', displayName: 'kilo', fetchedAt: NOW, status: 'ok', windows: [], balance: { amount: 14.15, currency: '$' } };
       expect(why([all[0]], [], 'headroom').out).toContain('headroom: claude binding 50% left\n');
-      expect(why([...all, kilo], [], 'headroom').out).toBe('model-a high claude\nheadroom: claude binding 50% left (claude-work 50%, claude-animus 50%, claude-deepseek 50%, claude-ollama 50%, agy 50%, kimi 50%, grok 50%, codex 50%, codex-animus 50%, cursor 50%, junie 50%, hermes 50%)\n');
+      expect(why([...all, kilo], [], 'headroom').out).toBe('model-a high claude\nheadroom: claude binding 50% left (claude-work 50%, claude-animus 50%, agy 50%, kimi 50%, grok 50%, codex 50%, codex-animus 50%, cursor 50%, junie 50%, hermes 50%)\n');
     });
 
     it('uses Kilo only as the dollar-balance fallback and explains the strict floor', () => {
-      const kilo = (amount: number): ProviderUsage => ({ id: 'kilo', displayName: 'kilo', fetchedAt: NOW, status: 'ok', windows: [], balance: { amount, currency: '$' } });
-      expect(why([kilo(14.15)], [], 'headroom').out).toBe('deepseek/deepseek-v4.1-flash-1017 max kilo\nbalance: kilo $14.15 available; launch requires a fresh balance above $10.00\nunavailable: claude, claude-work, claude-animus, claude-deepseek, claude-ollama, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes\n');
-      expect(why([kilo(10)], [], 'headroom').out).toContain('unavailable: claude, claude-work, claude-animus, claude-deepseek, claude-ollama, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance $10.00; requires dollar balance above $10.00)\n');
+      const kilo = (amount: number, id = 'kilo'): ProviderUsage => ({ id, displayName: id, fetchedAt: NOW, status: 'ok', windows: [], balance: { amount, currency: '$' } });
+      expect(why([kilo(14.15)], [], 'headroom').out).toBe('deepseek/deepseek-v4.1-flash-1017 max kilo\nbalance: kilo $14.15 available; launch requires a fresh balance above $10.00\nunavailable: claude, claude-work, claude-animus, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes\n');
+      expect(why([kilo(10)], [], 'headroom').out).toContain('unavailable: claude, claude-work, claude-animus, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance $10.00; requires dollar balance above $10.00)\n');
       expect(why([kilo(14.15), usage('claude', ['weekly', 'weekly', 50, LATER])], [], 'headroom').out).toContain('model-a high claude\nheadroom:');
       expect(why([kilo(14.15)], [], 'high').out).toBe('none\nnone: no chain entry is open\nskipped: rank 1 fable no open account; rank 2 codex no open account; rank 3 cursor no open account; rank 4 opus no open account; rank 5 grok no open account; rank 6 agy no open account\n');
+      const teamLines: RouteLines = {
+        ...LINES,
+        accounts: [...LINES.accounts, { id: 'kilo-team', driver: 'kilo' }],
+        route: { ...LINES.route, 'kilo-team': { standard: 'vendor/model-k max', max: 'vendor/model-k max' } }
+      };
+      expect(renderRoute(teamLines, [kilo(14.15, 'kilo-team')], [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toContain('balance: kilo-team $14.15 available; launch requires a fresh balance above $10.00\n');
+      expect(renderRoute(teamLines, [kilo(10, 'kilo-team')], [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toContain('kilo-team (balance $10.00; requires dollar balance above $10.00)');
     });
 
     it('lists the skipped accounts when nothing can be routed', () => {
       const usages = [usage('claude', ['session', 'rolling', 90])];
       expect(why(usages, [], 'headroom')).toEqual({
-        out: 'none\nnone: no account can take the work\ntripped: claude (session 90%); unavailable: claude-work, claude-animus, claude-deepseek, claude-ollama, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n',
+        out: 'none\nnone: no account can take the work\ntripped: claude (session 90%); unavailable: claude-work, claude-animus, agy, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n',
         err: '',
         code: 1
       });
@@ -121,17 +141,17 @@ describe('renderRoute', () => {
       const bare = usage('claude', ['session', 'rolling', 91]);
       const past = usage('agy', ['session', 'rolling', 91, '2026-09-14T00:00:00.000Z']);
       expect(why([work, bare, past], [], 'headroom')).toEqual({
-        out: 'none\nnone: no account can take the work\ntripped: claude (session 91%), claude-work (other 95%, back Sat 17:00), agy (session 91%); unavailable: claude-animus, claude-deepseek, claude-ollama, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n',
+        out: 'none\nnone: no account can take the work\ntripped: claude (session 91%), claude-work (other 95%, back Sat 17:00), agy (session 91%); unavailable: claude-animus, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n',
         err: '',
         code: 1
       });
     });
 
     it('lists accounts at their limit ahead of tripped ones, with the limit and when they come back', () => {
-      const lines = { ...LINES, route: { ...LINES.route, 'claude-animus': { ...LINES.route['claude-animus'], limit: 75 } } };
+      const lines: RouteLines = { ...LINES, accounts: LINES.accounts.map((account) => (account.id === 'claude-animus' ? { ...account, limit: 75 } : account)) };
       const usages = [usage('claude-animus', ['session', 'rolling', 10], ['weekly', 'weekly', 76, LATER]), usage('claude-work', ['session', 'rolling', 92]), usage('agy', ['weekly', 'weekly', 30, LATER])];
       expect(renderRoute(lines, usages, [], { mode: 'headroom', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toBe(
-        'model-c high agy\nheadroom: agy binding 70% left\nlimited: claude-animus (weekly 76%, limit 75%, back Sat 17:00); tripped: claude-work (session 92%); unavailable: claude, claude-deepseek, claude-ollama, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
+        'model-c high agy\nheadroom: agy binding 70% left\nlimited: claude-animus (weekly 76%, limit 75%, back Sat 17:00); tripped: claude-work (session 92%); unavailable: claude, kimi, grok, codex, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
       );
       expect(renderRoute(lines, usages, [], { mode: 'high', now: NOW, zone: 'Etc/GMT+7', why: true }).out).toBe(
         'model-c high agy\nrank 6 agy on agy: gating 30% used\nskipped: rank 1 fable tripped at 92%; rank 2 codex no open account; rank 3 cursor no open account; rank 4 opus tripped at 92%; rank 5 grok no open account; limited: claude-animus (weekly 76%, limit 75%, back Sat 17:00)\n'
@@ -147,7 +167,7 @@ describe('renderRoute', () => {
       const usages = [usage('claude-work', ['session', 'rolling', 0], ['weekly', 'weekly', 98, SOON]), usage('codex', ['weekly', 'weekly', 30, LATER]), usage('claude', ['session', 'rolling', 92])];
       const request = { now: NOW, zone: 'Etc/GMT+7', why: true, blocked };
       expect(renderRoute(LINES, usages, [], { ...request, mode: 'headroom' }).out).toBe(
-        'model-i high codex\nheadroom: codex binding 70% left\nblocked: claude-work (hit its limit, back 17:00); tripped: claude (session 92%); unavailable: claude-animus, claude-deepseek, claude-ollama, agy, kimi, grok, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
+        'model-i high codex\nheadroom: codex binding 70% left\nblocked: claude-work (hit its limit, back 17:00); tripped: claude (session 92%); unavailable: claude-animus, agy, kimi, grok, codex-animus, cursor, junie, hermes, kilo (balance unavailable)\n'
       );
       expect(renderRoute(LINES, usages, [], { ...request, mode: 'high' }).out).toBe(
         'model-i xhigh codex\nrank 2 codex on codex: gating 30% used\nskipped: rank 1 fable tripped at 92%; blocked: claude-work (hit its limit, back 17:00)\n'
@@ -206,7 +226,11 @@ describe('renderRoute', () => {
 });
 
 
-const SNAPSHOT_LINES = {
+const SNAPSHOT_LINES: RouteLines = {
+  accounts: [
+    { id: 'claude', driver: 'claude' },
+    { id: 'agy', driver: 'agy' }
+  ],
   route: {
     claude: { standard: 'model-a high', max: 'model-a max' },
     agy: { standard: 'model-c high', max: 'model-c max' }

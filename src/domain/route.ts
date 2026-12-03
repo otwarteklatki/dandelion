@@ -1,18 +1,29 @@
 export type WindowKind = 'rolling' | 'weekly' | 'other';
 
+type Driver = 'claude' | 'codex' | 'agy' | 'kimi' | 'grok' | 'cursor' | 'junie' | 'hermes' | 'kilo';
+
+export type AccountConfig = {
+  id: string;
+  driver: Driver;
+  home?: string;
+  limit?: number;
+  swarm?: boolean;
+};
+
 type RoutableWindow = { label: string; kind: WindowKind; usedPct: number; resetsAt?: string };
 
 type RoutableUsage = { id: string; status: string; windows: RoutableWindow[]; balance?: { amount: number; currency: string } };
 
-type RouteEntry = { standard: string; max: string; limit?: number };
+type RouteEntry = { standard: string; max: string };
 
 export type HeadlessTemplate = { before: string[]; after: string[]; stdin: boolean };
 
 type Counts = Partial<Record<string, number>>;
 
-type SwarmSection = { trip?: number; minLeft?: number; exclude?: string[]; cap?: Counts; burnPerSeatHour?: Counts };
+type SwarmSection = { trip?: number; minLeft?: number; cap?: Counts; burnPerSeatHour?: Counts };
 
 export type RouteLines = {
+  accounts: AccountConfig[];
   route: Record<string, RouteEntry>;
   high: Record<string, string>;
   swarm?: SwarmSection;
@@ -30,25 +41,13 @@ export interface RoutesFile {
   read(path: string): string;
 }
 
-const ROUTED_IDS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
-const COMMANDS: Record<string, string> = {
-  claude: 'claude',
-  'claude-work': 'claude',
-  'claude-animus': 'claude',
-  'claude-deepseek': 'claude',
-  'claude-ollama': 'claude',
-  agy: 'agy',
-  kimi: 'kimi',
-  grok: 'grok',
-  codex: 'codex',
-  'codex-animus': 'codex',
-  cursor: 'cursor-agent',
-  junie: 'junie',
-  hermes: 'hermes',
-  kilo: 'kilo'
-};
-const HEADLESS_COMMANDS = [...new Set(Object.values(COMMANDS))];
-const WINDOWED_IDS = ROUTED_IDS.filter((id) => id !== 'kilo');
+const DRIVERS: readonly Driver[] = ['claude', 'codex', 'agy', 'kimi', 'grok', 'cursor', 'junie', 'hermes', 'kilo'];
+
+function commandOf(driver: Driver): string {
+  return driver === 'cursor' ? 'cursor-agent' : driver;
+}
+
+const HEADLESS_COMMANDS = DRIVERS.map(commandOf);
 export const NO_ROUTE = 'none';
 const UNTOUCHED_LEFT = 97;
 const FULL_LEFT = 100;
@@ -62,10 +61,15 @@ const DEFAULT_CAP = 2;
 const DEFAULT_KILO_CAP = 1;
 const DEFAULT_BURN = 10;
 const KILO_MINIMUM_BALANCE = 10;
-const OFF_ROUTE_LABELS: Record<string, readonly string[]> = { cursor: ['api'] };
-const CREDIT_ACCOUNTS = new Set(['junie', 'hermes']);
+const OFF_ROUTE_LABELS: Partial<Record<Driver, readonly string[]>> = { cursor: ['api'] };
+const CREDIT_DRIVERS: ReadonlySet<Driver> = new Set(['junie', 'hermes']);
+const HOME_DRIVERS: ReadonlySet<Driver> = new Set(['claude', 'codex']);
 
-type Candidate = { id: string; windows: RoutableWindow[] };
+export function expandHome(path: string, homeDir: string): string {
+  return path.startsWith('~/') ? `${homeDir.replace(/\/+$/, '')}${path.slice(1)}` : path;
+}
+
+type Candidate = { id: string; driver: Driver; limit?: number; windows: RoutableWindow[] };
 
 type Blocked = { id: string; until: string };
 
@@ -102,24 +106,26 @@ function onAccount(line: string, id: string): string {
   return `${line} ${id}`;
 }
 
-function onRoute(id: string, windows: RoutableWindow[]): RoutableWindow[] {
-  const offRoute = OFF_ROUTE_LABELS[id] ?? [];
+function onRoute(driver: Driver, windows: RoutableWindow[]): RoutableWindow[] {
+  const offRoute = OFF_ROUTE_LABELS[driver] ?? [];
   return windows.filter((window) => !offRoute.includes(window.label));
 }
 
-function candidatesOf(usages: RoutableUsage[]): Candidate[] {
-  return WINDOWED_IDS.flatMap((id) => {
-    const usage = usages.find((each) => each.id === id);
-    const windows = isRoutable(usage) ? onRoute(id, usage.windows) : [];
-    return windows.length > 0 ? [{ id, windows }] : [];
-  });
+function candidateOf(account: AccountConfig, usages: RoutableUsage[]): Candidate[] {
+  const usage = usages.find((each) => each.id === account.id);
+  const windows = isRoutable(usage) ? onRoute(account.driver, usage.windows) : [];
+  return windows.length > 0 ? [{ id: account.id, driver: account.driver, limit: account.limit, windows }] : [];
+}
+
+function candidatesOf(accounts: readonly AccountConfig[], usages: RoutableUsage[]): Candidate[] {
+  return accounts.filter((account) => account.driver !== 'kilo').flatMap((account) => candidateOf(account, usages));
 }
 
 function mostUsedFirst(a: RoutableWindow, b: RoutableWindow): number {
   return b.usedPct - a.usedPct;
 }
 
-function trippingWindows({ windows }: Candidate): RoutableWindow[] {
+function trippingWindows({ windows }: { windows: RoutableWindow[] }): RoutableWindow[] {
   return windows.filter((window) => window.kind === 'rolling' && trips(window.usedPct)).sort(mostUsedFirst);
 }
 
@@ -128,7 +134,7 @@ function isUntripped(candidate: Candidate): boolean {
 }
 
 function hasCreditHeadroom(candidate: Candidate): boolean {
-  return !CREDIT_ACCOUNTS.has(candidate.id) || bindingLeft(candidate.windows) > 0;
+  return !CREDIT_DRIVERS.has(candidate.driver) || bindingLeft(candidate.windows) > 0;
 }
 
 function leftOf(window: RoutableWindow): number {
@@ -163,7 +169,7 @@ export type Skipped = { blocked: Blocked[]; limited: Limited[]; tripped: Tripped
 
 type WindowChosen = { rule: 'evaporation' | 'headroom'; id: string; left: number; label?: string; resetsAt?: string };
 
-type Chosen = WindowChosen | { rule: 'balance'; id: 'kilo' };
+type Chosen = WindowChosen | { rule: 'balance'; id: string };
 
 type Rival = { id: string; left: number };
 
@@ -187,13 +193,13 @@ function trippedOf(candidates: Candidate[], nowMs: number): Tripped[] {
   return candidates.flatMap((candidate) => heldBack(candidate.id, trippingWindows(candidate), nowMs));
 }
 
-function windowsAtLimit({ windows }: Candidate, limit: number): RoutableWindow[] {
+function windowsAtLimit({ windows }: { windows: RoutableWindow[] }, limit: number): RoutableWindow[] {
   return windows.filter((window) => window.kind !== 'other' && window.usedPct >= limit).sort(mostUsedFirst);
 }
 
-function limitedOf(candidates: Candidate[], limits: Limits, nowMs: number): Limited[] {
+function limitedOf(candidates: Candidate[], nowMs: number): Limited[] {
   return candidates.flatMap((candidate) => {
-    const limit = limits[candidate.id] ?? Infinity;
+    const limit = candidate.limit ?? Infinity;
     return heldBack(candidate.id, windowsAtLimit(candidate, limit), nowMs).map((held) => ({ ...held, limit }));
   });
 }
@@ -202,22 +208,48 @@ function belowLimit<T extends { id: string }>(accounts: T[], limited: Limited[])
   return accounts.filter(({ id }) => !limited.some((each) => each.id === id));
 }
 
-function skippedOf(all: Candidate[], off: Off, kiloAvailable: boolean, held: { limited: Limited[]; tripped: Tripped[] }): Skipped {
+function ownNumber(counts: Counts, id: string): number | undefined {
+  return Object.hasOwn(counts, id) ? counts[id] : undefined;
+}
+
+type AccountHold = { kind: 'limited' | 'tripped'; backAt?: string };
+
+function limitHold(usage: RoutableUsage, limit: number, nowMs: number): AccountHold | undefined {
+  const [held] = heldBack(usage.id, windowsAtLimit(usage, limit), nowMs);
+  return held === undefined ? undefined : { kind: 'limited', backAt: held.backAt };
+}
+
+function tripHold(usage: RoutableUsage, nowMs: number): AccountHold | undefined {
+  const [held] = heldBack(usage.id, trippingWindows(usage), nowMs);
+  return held === undefined ? undefined : { kind: 'tripped', backAt: held.backAt };
+}
+
+export function accountHold(usage: RoutableUsage, now: string, limits: Limits): AccountHold | undefined {
+  if (!isRoutable(usage)) return undefined;
+  const nowMs = Date.parse(now);
+  return limitHold(usage, ownNumber(limits, usage.id) ?? Infinity, nowMs) ?? tripHold(usage, nowMs);
+}
+
+function isAvailable(id: string, all: Candidate[], kiloIds: string[]): boolean {
+  return all.some((candidate) => candidate.id === id) || kiloIds.includes(id);
+}
+
+function skippedOf(ids: readonly string[], all: Candidate[], off: Off, kiloIds: string[], held: { limited: Limited[]; tripped: Tripped[] }): Skipped {
   const skippedIds = offIds(off);
   return {
     blocked: off.blocked,
     ...held,
     ineligible: off.ineligible,
-    unavailable: ROUTED_IDS.filter((id) => !skippedIds.includes(id) && !all.some((candidate) => candidate.id === id) && !(id === 'kilo' && kiloAvailable))
+    unavailable: ids.filter((id) => !skippedIds.includes(id) && !isAvailable(id, all, kiloIds))
   };
 }
 
-function sharedWindows({ id, windows }: Candidate): RoutableWindow[] {
-  const claimed = matchersInChainFor(id);
+function sharedWindows({ driver, windows }: { driver: Driver; windows: RoutableWindow[] }): RoutableWindow[] {
+  const claimed = matchersInChainFor(driver);
   return windows.filter((window) => !claimed.some((matcher) => matches(window, matcher)));
 }
 
-function evaporatingOf({ id, windows }: Candidate, tonight: Tonight): WindowChosen[] {
+function evaporatingOf({ id, windows }: { id: string; windows: RoutableWindow[] }, tonight: Tonight): WindowChosen[] {
   return windows
     .filter((window) => evaporates(window, tonight))
     .map((window) => ({ rule: 'evaporation', id, left: leftOf(window), label: window.label, resetsAt: String(window.resetsAt) }));
@@ -235,20 +267,24 @@ function headroomChoice(candidates: Candidate[]): WindowChosen | undefined {
   return id === undefined ? undefined : { rule: 'headroom', id, left: score };
 }
 
-function kiloBalance(usages: RoutableUsage[]) {
-  const kilo = usages.find((usage) => usage.id === 'kilo');
-  if (kilo?.status !== 'ok') return undefined;
-  return kilo.balance;
+function accountBalance(usages: RoutableUsage[], id: string) {
+  const usage = usages.find((each) => each.id === id);
+  if (usage?.status !== 'ok') return undefined;
+  return usage.balance;
 }
 
-function usableKilo(usages: RoutableUsage[]): boolean {
-  const balance = kiloBalance(usages);
+function usableKilo(usages: RoutableUsage[], id: string): boolean {
+  const balance = accountBalance(usages, id);
   if (balance?.currency !== '$') return false;
   return balance.amount > KILO_MINIMUM_BALANCE;
 }
 
-function balanceChoice(usages: RoutableUsage[]): Chosen | undefined {
-  return usableKilo(usages) ? { rule: 'balance', id: 'kilo' } : undefined;
+function usableKiloIds(accounts: readonly AccountConfig[], usages: RoutableUsage[]): string[] {
+  return accounts.filter((account) => account.driver === 'kilo' && usableKilo(usages, account.id)).map(({ id }) => id);
+}
+
+function balanceChoice(kiloIds: string[]): Chosen | undefined {
+  return kiloIds[0] === undefined ? undefined : { rule: 'balance', id: kiloIds[0] };
 }
 
 function rivalsOf(candidates: Candidate[], chosen: Chosen | undefined): Rival[] {
@@ -256,17 +292,18 @@ function rivalsOf(candidates: Candidate[], chosen: Chosen | undefined): Rival[] 
   return candidates.filter(({ id }) => id !== chosen.id).map(({ id, windows }) => ({ id, left: bindingLeft(windows) }));
 }
 
-export function routeDecision(usages: RoutableUsage[], now: string, midnight: string, ineligible: string[], limits: Limits, blocked: Blocked[] = []): RouteDecision {
-  const off = offOf(ineligible, blocked, ROUTED_IDS);
+export function routeDecision(accounts: readonly AccountConfig[], usages: RoutableUsage[], now: string, midnight: string, ineligible: string[], blocked: Blocked[] = []): RouteDecision {
+  const ids = accounts.map(({ id }) => id);
+  const off = offOf(ineligible, blocked, ids);
   const eligible = eligibleUsages(usages, offIds(off));
-  const all = candidatesOf(eligible);
+  const all = candidatesOf(accounts, eligible);
   const tonight = { nowMs: Date.parse(now), midnightMs: Date.parse(midnight) };
-  const limited = limitedOf(all, limits, tonight.nowMs);
+  const limited = limitedOf(all, tonight.nowMs);
   const open = belowLimit(all, limited);
   const candidates = open.filter(isUntripped).filter(hasCreditHeadroom);
-  const balance = balanceChoice(eligible);
-  const chosen = evaporationChoice(candidates, tonight) ?? headroomChoice(candidates) ?? balance;
-  return { chosen, rivals: rivalsOf(candidates, chosen), skipped: skippedOf(all, off, balance !== undefined, { limited, tripped: trippedOf(open, tonight.nowMs) }) };
+  const kiloIds = usableKiloIds(accounts, eligible);
+  const chosen = evaporationChoice(candidates, tonight) ?? headroomChoice(candidates) ?? balanceChoice(kiloIds);
+  return { chosen, rivals: rivalsOf(candidates, chosen), skipped: skippedOf(ids, all, off, kiloIds, { limited, tripped: trippedOf(open, tonight.nowMs) }) };
 }
 
 export function routeDecisionLine(lines: RouteLines, { chosen }: RouteDecision): string {
@@ -275,12 +312,12 @@ export function routeDecisionLine(lines: RouteLines, { chosen }: RouteDecision):
   return onAccount(chosen.rule === 'evaporation' ? rule.max : rule.standard, chosen.id);
 }
 
-function limitEntries(route: Record<string, RouteEntry>): [string, number][] {
-  return Object.entries(route).flatMap(([id, { limit }]) => (limit === undefined ? [] : [[id, limit]]));
+function limitEntries(accounts: readonly AccountConfig[]): [string, number][] {
+  return accounts.flatMap(({ id, limit }) => (limit === undefined ? [] : [[id, limit]]));
 }
 
 export function limitsOf(lines: RouteLines | undefined): Limits {
-  return lines === undefined ? {} : Object.fromEntries(limitEntries(lines.route));
+  return lines === undefined ? {} : Object.fromEntries(limitEntries(lines.accounts));
 }
 
 type SwarmSettings = {
@@ -293,13 +330,21 @@ type SwarmSettings = {
   headless: Partial<Record<string, HeadlessTemplate>>;
 };
 
+function excludedAccounts(accounts: readonly AccountConfig[]): string[] {
+  return accounts.filter((account) => account.swarm === false).map(({ id }) => id);
+}
+
+function kiloCaps(accounts: readonly AccountConfig[]): Counts {
+  return Object.fromEntries(accounts.filter((account) => account.driver === 'kilo').map(({ id }) => [id, DEFAULT_KILO_CAP]));
+}
+
 export function swarmOf(lines: RouteLines): SwarmSettings {
-  const swarm = { trip: DEFAULT_SWARM_TRIP, minLeft: DEFAULT_MIN_LEFT, exclude: [], ...lines.swarm };
+  const swarm = { trip: DEFAULT_SWARM_TRIP, minLeft: DEFAULT_MIN_LEFT, ...lines.swarm };
   return {
     trip: swarm.trip,
     minLeft: swarm.minLeft,
-    exclude: swarm.exclude,
-    cap: { [DEFAULT_KEY]: DEFAULT_CAP, kilo: DEFAULT_KILO_CAP, ...swarm.cap },
+    exclude: excludedAccounts(lines.accounts),
+    cap: { [DEFAULT_KEY]: DEFAULT_CAP, ...kiloCaps(lines.accounts), ...swarm.cap },
     burnPerSeatHour: { [DEFAULT_KEY]: DEFAULT_BURN, ...swarm.burnPerSeatHour },
     lab: { ...lines.lab },
     headless: { ...lines.headless }
@@ -307,18 +352,18 @@ export function swarmOf(lines: RouteLines): SwarmSettings {
 }
 
 export function routeLine(lines: RouteLines, usages: RoutableUsage[], now: string, midnight: string, ineligible: string[], blocked: Blocked[] = []): string {
-  return routeDecisionLine(lines, routeDecision(usages, now, midnight, ineligible, limitsOf(lines), blocked));
+  return routeDecisionLine(lines, routeDecision(lines.accounts, usages, now, midnight, ineligible, blocked));
 }
 
-type ChainEntry = { rank: number; name: string; providers: readonly string[]; matcher?: string };
+type ChainEntry = { rank: number; name: string; driver: Driver; matcher?: string };
 
 export const HIGH_CHAIN: readonly ChainEntry[] = [
-  { rank: 1, name: 'fable', providers: ['claude', 'claude-work', 'claude-animus'], matcher: 'fable' },
-  { rank: 2, name: 'codex', providers: ['codex', 'codex-animus'] },
-  { rank: 3, name: 'cursor', providers: ['cursor'] },
-  { rank: 4, name: 'opus', providers: ['claude', 'claude-work', 'claude-animus'] },
-  { rank: 5, name: 'grok', providers: ['grok'] },
-  { rank: 6, name: 'agy', providers: ['agy'] }
+  { rank: 1, name: 'fable', driver: 'claude', matcher: 'fable' },
+  { rank: 2, name: 'codex', driver: 'codex' },
+  { rank: 3, name: 'cursor', driver: 'cursor' },
+  { rank: 4, name: 'opus', driver: 'claude' },
+  { rank: 5, name: 'grok', driver: 'grok' },
+  { rank: 6, name: 'agy', driver: 'agy' }
 ] satisfies readonly ChainEntry[];
 
 type Account = { id: string; used: number };
@@ -333,13 +378,21 @@ function matches(window: RoutableWindow, matcher: string): boolean {
   return window.label.toLowerCase().includes(matcher.toLowerCase());
 }
 
-function matchersInChainFor(id: string): string[] {
-  return HIGH_CHAIN.filter(hasMatcher).filter((entry) => entry.providers.includes(id)).map((entry) => entry.matcher);
+function matchersInChainFor(driver: Driver): string[] {
+  return HIGH_CHAIN.filter(hasMatcher).filter((entry) => entry.driver === driver).map((entry) => entry.matcher);
+}
+
+function isInChain(driver: Driver): boolean {
+  return HIGH_CHAIN.some((entry) => entry.driver === driver);
+}
+
+function providersOf(entry: ChainEntry, accounts: readonly AccountConfig[]): string[] {
+  return accounts.filter((account) => account.driver === entry.driver).map(({ id }) => id);
 }
 
 function gatingWindows(entry: ChainEntry, usage: RoutableUsage): RoutableWindow[] {
   if (hasMatcher(entry)) return usage.windows.filter((window) => window.kind === 'rolling' || matches(window, entry.matcher));
-  const claimedByOtherEntries = matchersInChainFor(usage.id);
+  const claimedByOtherEntries = matchersInChainFor(entry.driver);
   return usage.windows.filter((window) => !claimedByOtherEntries.some((other) => matches(window, other)));
 }
 
@@ -347,8 +400,8 @@ function highestUsed(windows: RoutableWindow[]): number {
   return Math.max(0, ...windows.map((window) => window.usedPct));
 }
 
-function openAccounts(entry: ChainEntry, usages: RoutableUsage[]): Account[] {
-  return entry.providers
+function openAccounts(entry: ChainEntry, accounts: readonly AccountConfig[], usages: RoutableUsage[]): Account[] {
+  return providersOf(entry, accounts)
     .map((id) => usages.find((each) => each.id === id))
     .filter(isRoutable)
     .map((usage) => ({ id: usage.id, used: highestUsed(gatingWindows(entry, usage)) }))
@@ -361,46 +414,47 @@ export type ChainWin = { rank: number; name: string; id: string; usedPct: number
 
 export type HighDecision = { winner: ChainWin | undefined; skipped: ChainSkip[]; blocked: Blocked[]; limited: Limited[] };
 
-function leastUsedOpen(entry: ChainEntry, usages: RoutableUsage[]): Account | undefined {
-  return openAccounts(entry, usages).sort((a, b) => a.used - b.used)[0];
+function leastUsedOpen(entry: ChainEntry, accounts: readonly AccountConfig[], usages: RoutableUsage[]): Account | undefined {
+  return openAccounts(entry, accounts, usages).sort((a, b) => a.used - b.used)[0];
 }
 
-function lowestUsed(entry: ChainEntry, usages: RoutableUsage[]): number | undefined {
-  const used = entry.providers
+function lowestUsed(entry: ChainEntry, accounts: readonly AccountConfig[], usages: RoutableUsage[]): number | undefined {
+  const used = providersOf(entry, accounts)
     .map((id) => usages.find((each) => each.id === id))
     .filter(isRoutable)
     .map((usage) => highestUsed(gatingWindows(entry, usage)));
   return used.length === 0 ? undefined : Math.min(...used);
 }
 
-function skipOf(entry: ChainEntry, usages: RoutableUsage[]): ChainSkip {
-  return { rank: entry.rank, name: entry.name, usedPct: lowestUsed(entry, usages) };
+function skipOf(entry: ChainEntry, accounts: readonly AccountConfig[], usages: RoutableUsage[]): ChainSkip {
+  return { rank: entry.rank, name: entry.name, usedPct: lowestUsed(entry, accounts, usages) };
 }
 
-const CHAIN_IDS = WINDOWED_IDS.filter((id) => HIGH_CHAIN.some((entry) => entry.providers.includes(id)));
-
-function chainCandidates(usages: RoutableUsage[]): Candidate[] {
-  return CHAIN_IDS.flatMap((id) => {
-    const usage = usages.find((each) => each.id === id);
-    return isRoutable(usage) ? [{ id, windows: usage.windows }] : [];
-  });
+function chainCandidateOf(account: AccountConfig, usages: RoutableUsage[]): Candidate[] {
+  const usage = usages.find((each) => each.id === account.id);
+  return isRoutable(usage) ? [{ id: account.id, driver: account.driver, limit: account.limit, windows: usage.windows }] : [];
 }
 
-function chainWalk(usages: RoutableUsage[]): Omit<HighDecision, 'blocked' | 'limited'> {
+function chainCandidates(accounts: readonly AccountConfig[], usages: RoutableUsage[]): Candidate[] {
+  return accounts.flatMap((account) => chainCandidateOf(account, usages));
+}
+
+function chainWalk(accounts: readonly AccountConfig[], usages: RoutableUsage[]): Omit<HighDecision, 'blocked' | 'limited'> {
   const skipped: ChainSkip[] = [];
   for (const entry of HIGH_CHAIN) {
-    const open = leastUsedOpen(entry, usages);
+    const open = leastUsedOpen(entry, accounts, usages);
     if (open !== undefined) return { winner: { rank: entry.rank, name: entry.name, id: open.id, usedPct: open.used }, skipped };
-    skipped.push(skipOf(entry, usages));
+    skipped.push(skipOf(entry, accounts, usages));
   }
   return { winner: undefined, skipped };
 }
 
-export function highDecision(usages: RoutableUsage[], now: string, ineligible: string[], limits: Limits, blocked: Blocked[] = []): HighDecision {
-  const off = offOf(ineligible, blocked, CHAIN_IDS);
+export function highDecision(accounts: readonly AccountConfig[], usages: RoutableUsage[], now: string, ineligible: string[], blocked: Blocked[] = []): HighDecision {
+  const chain = accounts.filter((account) => isInChain(account.driver));
+  const off = offOf(ineligible, blocked, chain.map(({ id }) => id));
   const eligible = eligibleUsages(usages, offIds(off));
-  const limited = limitedOf(chainCandidates(eligible), limits, Date.parse(now));
-  return { ...chainWalk(belowLimit(eligible, limited)), blocked: off.blocked, limited };
+  const limited = limitedOf(chainCandidates(chain, eligible), Date.parse(now));
+  return { ...chainWalk(chain, belowLimit(eligible, limited)), blocked: off.blocked, limited };
 }
 
 export function highDecisionLine(lines: RouteLines, { winner }: HighDecision): string {
@@ -408,10 +462,8 @@ export function highDecisionLine(lines: RouteLines, { winner }: HighDecision): s
 }
 
 export function highRouteLine(lines: RouteLines, usages: RoutableUsage[], now: string, ineligible: string[], blocked: Blocked[] = []): string {
-  return highDecisionLine(lines, highDecision(usages, now, ineligible, limitsOf(lines), blocked));
+  return highDecisionLine(lines, highDecision(lines.accounts, usages, now, ineligible, blocked));
 }
-
-export const ACCOUNT_IDS: readonly string[] = ROUTED_IDS;
 
 type SeatsMode = 'pack' | 'spread';
 
@@ -460,12 +512,13 @@ type SeatContext = {
   excluded: string[];
   ineligible: string[];
   blocked: Blocked[];
-  limits: Limits;
   tonight: Tonight;
 };
 
 type Facts = {
   id: string;
+  driver: Driver;
+  limit?: number;
   usage: RoutableUsage | undefined;
   windows: RoutableWindow[];
   command: string;
@@ -486,49 +539,52 @@ function wholePercent(value: number): string {
 }
 
 function countOf(counts: Counts, id: string): number {
-  return Number(counts[id] ?? counts[DEFAULT_KEY]);
+  return Number(ownNumber(counts, id) ?? counts[DEFAULT_KEY]);
 }
 
 function capOf(id: string, { request, swarm }: SeatContext): number {
-  return request.cap[id] ?? countOf(swarm.cap, id);
+  return ownNumber(request.cap, id) ?? countOf(swarm.cap, id);
 }
 
-function routedWindows(id: string, usage: RoutableUsage | undefined): RoutableWindow[] {
-  return isRoutable(usage) ? onRoute(id, usage.windows) : [];
+function routedWindows(account: AccountConfig, usage: RoutableUsage | undefined): RoutableWindow[] {
+  return account.driver === 'kilo' || !isRoutable(usage) ? [] : onRoute(account.driver, usage.windows);
 }
 
 function bindingOf(windows: RoutableWindow[]): number | null {
   return windows.length === 0 ? null : bindingLeft(windows);
 }
 
-function evaporationOf(candidate: Candidate, tonight: Tonight): number | undefined {
+function evaporationOf(candidate: { id: string; driver: Driver; windows: RoutableWindow[] }, tonight: Tonight): number | undefined {
   if (!(bindingLeft(sharedWindows(candidate)) > 0)) return undefined;
   const lefts = evaporatingOf(candidate, tonight).map((chosen) => chosen.left);
   return lefts.length === 0 ? undefined : Math.max(...lefts);
 }
 
-function isRankOpen(entry: ChainEntry, usage: RoutableUsage, trip: number): boolean {
-  return entry.providers.includes(usage.id) && highestUsed(gatingWindows(entry, usage)) < trip;
+function isRankOpen(entry: ChainEntry, driver: Driver, usage: RoutableUsage, trip: number): boolean {
+  return entry.driver === driver && highestUsed(gatingWindows(entry, usage)) < trip;
 }
 
-function ranksOf(usage: RoutableUsage | undefined, trip: number): ChainEntry[] {
-  return isRoutable(usage) ? HIGH_CHAIN.filter((entry) => isRankOpen(entry, usage, trip)) : [];
+function ranksOf(driver: Driver, usage: RoutableUsage | undefined, trip: number): ChainEntry[] {
+  return isRoutable(usage) ? HIGH_CHAIN.filter((entry) => isRankOpen(entry, driver, usage, trip)) : [];
 }
 
-function factsOf(id: string, ctx: SeatContext): Facts {
+function factsOf(account: AccountConfig, ctx: SeatContext): Facts {
+  const { id, driver, limit } = account;
   const usage = ctx.usages.find((each) => each.id === id);
-  const windows = routedWindows(id, usage);
+  const windows = routedWindows(account, usage);
   return {
     id,
+    driver,
+    limit,
     usage,
     windows,
-    command: COMMANDS[id],
+    command: commandOf(driver),
     reported: usage?.windows ?? [],
     cap: capOf(id, ctx),
     burn: countOf(ctx.swarm.burnPerSeatHour, id),
     binding: bindingOf(windows),
-    evaporation: evaporationOf({ id, windows }, ctx.tonight),
-    ranks: ranksOf(usage, ctx.trip)
+    evaporation: evaporationOf({ id, driver, windows }, ctx.tonight),
+    ranks: ranksOf(driver, usage, ctx.trip)
   };
 }
 
@@ -557,8 +613,8 @@ function blockedSkip({ id }: Facts, { blocked }: SeatContext): SeatSkip | undefi
   return block === undefined ? undefined : { reason: 'blocked', text: 'hit its limit', backAt: block.until };
 }
 
-function isUnavailable({ id, usage, windows }: Facts): boolean {
-  return id === 'kilo' ? usage?.status !== 'ok' : windows.length === 0;
+function isUnavailable({ driver, usage, windows }: Facts): boolean {
+  return driver === 'kilo' ? usage?.status !== 'ok' : windows.length === 0;
 }
 
 function unavailableSkip(facts: Facts): SeatSkip | undefined {
@@ -566,10 +622,10 @@ function unavailableSkip(facts: Facts): SeatSkip | undefined {
   return skipped('unavailable', facts.usage?.status === 'ok' ? 'no usage windows' : 'unavailable');
 }
 
-function limitedSkip({ id, windows }: Facts, { limits, tonight }: SeatContext): SeatSkip | undefined {
-  const limit = limits[id] ?? Infinity;
-  const [held] = heldBack(id, windowsAtLimit({ id, windows }, limit), tonight.nowMs);
-  return held === undefined ? undefined : backOf('limited', held, `${heldText(held, 'limited')} (limit ${limit}%)`);
+function limitedSkip({ id, limit, windows }: Facts, { tonight }: SeatContext): SeatSkip | undefined {
+  const cap = limit ?? Infinity;
+  const [held] = heldBack(id, windowsAtLimit({ windows }, cap), tonight.nowMs);
+  return held === undefined ? undefined : backOf('limited', held, `${heldText(held, 'limited')} (limit ${cap}%)`);
 }
 
 function swarmTripping(windows: RoutableWindow[], trip: number): RoutableWindow[] {
@@ -585,12 +641,12 @@ function headlessSkip({ command }: Facts, { swarm }: SeatContext): SeatSkip | un
   return Object.hasOwn(swarm.headless, command) ? undefined : skipped('no-headless', `no headless template for ${command}`);
 }
 
-function chainText(id: string, trip: number): string {
-  return HIGH_CHAIN.some((entry) => entry.providers.includes(id)) ? `no --high rank under ${trip}%` : 'not in the --high chain';
+function chainText(driver: Driver, trip: number): string {
+  return isInChain(driver) ? `no --high rank under ${trip}%` : 'not in the --high chain';
 }
 
-function chainSkip({ id, ranks }: Facts, { request, trip }: SeatContext): SeatSkip | undefined {
-  return request.mode === 'spread' && ranks.length === 0 ? skipped('not-in-chain', chainText(id, trip)) : undefined;
+function chainSkip({ driver, ranks }: Facts, { request, trip }: SeatContext): SeatSkip | undefined {
+  return request.mode === 'spread' && ranks.length === 0 ? skipped('not-in-chain', chainText(driver, trip)) : undefined;
 }
 
 function seatsUnder(facts: Facts, minLeft: number): number {
@@ -599,7 +655,7 @@ function seatsUnder(facts: Facts, minLeft: number): number {
 }
 
 function allowedOf(facts: Facts, { swarm }: SeatContext): number {
-  return facts.id === 'kilo' ? facts.cap : seatsUnder(facts, swarm.minLeft);
+  return facts.driver === 'kilo' ? facts.cap : seatsUnder(facts, swarm.minLeft);
 }
 
 function spentText(facts: Facts, { swarm }: SeatContext): string {
@@ -611,13 +667,13 @@ function spentSkip(facts: Facts, ctx: SeatContext): SeatSkip | undefined {
   return allowedOf(facts, ctx) === 0 ? skipped('spent', spentText(facts, ctx)) : undefined;
 }
 
-function balanceText({ usages }: SeatContext): string {
-  const balance = kiloBalance(usages);
+function balanceText(id: string, { usages }: SeatContext): string {
+  const balance = accountBalance(usages, id);
   return balance === undefined ? 'balance unavailable' : `balance ${balance.currency}${balance.amount.toFixed(2)}, needs above $${KILO_MINIMUM_BALANCE.toFixed(2)}`;
 }
 
-function balanceSkip({ id }: Facts, ctx: SeatContext): SeatSkip | undefined {
-  return id !== 'kilo' || usableKilo(ctx.usages) ? undefined : skipped('balance', balanceText(ctx));
+function balanceSkip({ id, driver }: Facts, ctx: SeatContext): SeatSkip | undefined {
+  return driver !== 'kilo' || usableKilo(ctx.usages, id) ? undefined : skipped('balance', balanceText(id, ctx));
 }
 
 const SKIP_RULES: ((facts: Facts, ctx: SeatContext) => SeatSkip | undefined)[] = [
@@ -685,7 +741,7 @@ function bestBy<T>(items: T[], score: (item: T) => number): T | undefined {
 }
 
 function packKind(account: Seatable): SeatKind {
-  if (account.id === 'kilo') return 'balance';
+  if (account.driver === 'kilo') return 'balance';
   return account.evaporation === undefined ? 'headroom' : 'evaporating';
 }
 
@@ -699,12 +755,12 @@ function evaporatingChoice(open: Seatable[]): SeatChoice | undefined {
 }
 
 function packHeadroomChoice(open: Seatable[], allocation: Allocation): SeatChoice | undefined {
-  const account = bestBy(open.filter((each) => each.id !== 'kilo'), (each) => nextScore(each, givenTo(allocation, each.id)));
+  const account = bestBy(open.filter((each) => each.driver !== 'kilo'), (each) => nextScore(each, givenTo(allocation, each.id)));
   return account === undefined ? undefined : { account, kind: 'headroom' };
 }
 
 function kiloChoice(open: Seatable[]): SeatChoice | undefined {
-  const account = open.find((each) => each.id === 'kilo');
+  const account = open.find((each) => each.driver === 'kilo');
   return account === undefined ? undefined : { account, kind: 'balance' };
 }
 
@@ -737,7 +793,7 @@ function keptChoice(account: Seatable, mode: SeatsMode): SeatChoice {
 }
 
 function heldOn(held: Counts, id: string): number {
-  return held[id] ?? 0;
+  return ownNumber(held, id) ?? 0;
 }
 
 function keptCounts(accounts: Seatable[], held: Counts): Map<string, number> {
@@ -778,8 +834,8 @@ function allocate(accounts: Seatable[], ctx: SeatContext): Allocation {
   return allocation;
 }
 
-function dollarsOf(usages: RoutableUsage[], id: string): number | null {
-  const balance = id === 'kilo' ? kiloBalance(usages) : undefined;
+function dollarsOf(usages: RoutableUsage[], { id, driver }: Seatable): number | null {
+  const balance = driver === 'kilo' ? accountBalance(usages, id) : undefined;
   return balance?.currency === '$' ? balance.amount : null;
 }
 
@@ -792,7 +848,7 @@ function accountOf(account: Seatable, allocation: Allocation, ctx: SeatContext):
     target: givenTo(allocation, account.id),
     score: account.binding,
     evaporating: account.evaporation !== undefined,
-    balance: dollarsOf(ctx.usages, account.id),
+    balance: dollarsOf(ctx.usages, account),
     skip: account.skip,
     windows: account.reported
   };
@@ -804,39 +860,26 @@ function excludedOf(swarm: SwarmSettings, request: SeatsRequest): string[] {
 
 function seatContext(lines: RouteLines, usages: RoutableUsage[], request: SeatsRequest, off: Off, tonight: Tonight): SeatContext {
   const swarm = swarmOf(lines);
-  return { lines, usages, request, swarm, trip: request.trip ?? swarm.trip, excluded: excludedOf(swarm, request), ...off, limits: limitsOf(lines), tonight };
+  return { lines, usages, request, swarm, trip: request.trip ?? swarm.trip, excluded: excludedOf(swarm, request), ...off, tonight };
 }
 
 export function seatsDecision(lines: RouteLines, usages: RoutableUsage[], request: SeatsRequest, ineligible: string[], now: string, midnight: string, blocked: Blocked[] = []): SeatsDecision {
   const ctx = seatContext(lines, usages, request, { ineligible, blocked }, { nowMs: Date.parse(now), midnightMs: Date.parse(midnight) });
-  const accounts = ROUTED_IDS.map((id) => seatableOf(factsOf(id, ctx), ctx));
+  const accounts = lines.accounts.map((account) => seatableOf(factsOf(account, ctx), ctx));
   const allocation = allocate(accounts, ctx);
   return { trip: ctx.trip, seats: allocation.seats, accounts: accounts.map((account) => accountOf(account, allocation, ctx)) };
 }
 
-type Leaf = 'line' | 'limit' | 'swarm' | 'lab' | 'headless' | 'trip' | 'minLeft' | 'ids' | 'caps' | 'cap' | 'burns' | 'burn' | 'template' | 'args' | 'flag';
+type Validator = (value: unknown, at: string) => string | undefined;
 
-type Shape = Leaf | { readonly [key: string]: Shape };
+type Field = { check: Validator; optional?: boolean };
 
-const OPTIONAL = new Set<Shape>(['limit', 'swarm', 'lab', 'headless', 'trip', 'minLeft', 'ids', 'caps', 'cap', 'burns', 'burn', 'template']);
+type Fields = Record<string, Field>;
 
-function keyed(keys: readonly string[], shape: Shape): Record<string, Shape> {
-  return Object.fromEntries(keys.map((key) => [key, shape]));
-}
-
-function routesShape(): Shape {
-  return {
-    route: { ...keyed(WINDOWED_IDS, { standard: 'line', max: 'line', limit: 'limit' }), kilo: { standard: 'line', max: 'line' } },
-    high: keyed(HIGH_CHAIN.map((entry) => entry.name), 'line'),
-    swarm: 'swarm',
-    lab: 'lab',
-    headless: 'headless'
-  };
-}
-
-const SWARM_SHAPE: Record<string, Shape> = { trip: 'trip', minLeft: 'minLeft', exclude: 'ids', cap: 'caps', burnPerSeatHour: 'burns' };
-
-const TEMPLATE_SHAPE: Record<string, Shape> = { before: 'args', after: 'args', stdin: 'flag' };
+const ACCOUNT_ID = /^[a-z0-9][a-z0-9-]*$/;
+const HOME_PATH = /^(\/|~\/.+)/;
+const TOP_KEYS = new Set(['accounts', 'route', 'high', 'swarm', 'lab', 'headless']);
+const ACCOUNT_KEYS = new Set(['id', 'driver', 'home', 'limit', 'swarm']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === '[object Object]';
@@ -879,14 +922,6 @@ function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean {
   return Array.isArray(value) && value.every(isItem);
 }
 
-function isAccountId(item: unknown): boolean {
-  return typeof item === 'string' && ROUTED_IDS.includes(item);
-}
-
-function idsProblem(value: unknown, at: string): string | undefined {
-  return isListOf(value, isAccountId) ? undefined : `${at} is not a list of account ids`;
-}
-
 function argsProblem(value: unknown, at: string): string | undefined {
   return isListOf(value, (item) => typeof item === 'string') ? undefined : `${at} is not a list of strings`;
 }
@@ -905,50 +940,165 @@ function labProblem(value: unknown, at: string): string | undefined {
   return Object.entries(value).map((entry) => labEntryProblem(entry, at)).find((problem) => problem !== undefined);
 }
 
-function unknownKeyProblem(value: Record<string, unknown>, shape: Record<string, Shape>, at: string): string | undefined {
-  const unknown = Object.keys(value).find((key) => !Object.hasOwn(shape, key));
+function isDriver(value: unknown): value is Driver {
+  return typeof value === 'string' && DRIVERS.includes(value as Driver);
+}
+
+function isAccountId(value: unknown): value is string {
+  return typeof value === 'string' && ACCOUNT_ID.test(value);
+}
+
+function idValueProblem(id: unknown, at: string, seen: Set<string>): string | undefined {
+  if (!isAccountId(id)) return `${at} is not a valid account id`;
+  if (id === DEFAULT_KEY) return `${at} must not be "${DEFAULT_KEY}"`;
+  return seen.has(id) ? `${at} is already used` : undefined;
+}
+
+function idProblem(entry: Record<string, unknown>, at: string, seen: Set<string>): string | undefined {
+  return Object.hasOwn(entry, 'id') ? idValueProblem(entry['id'], `${at}.id`, seen) : `${at}.id is missing`;
+}
+
+function driverProblem(entry: Record<string, unknown>, at: string): string | undefined {
+  if (!Object.hasOwn(entry, 'driver')) return `${at}.driver is missing`;
+  return isDriver(entry['driver']) ? undefined : `${at}.driver is not a known driver`;
+}
+
+function isHomePath(value: unknown): boolean {
+  return typeof value === 'string' && HOME_PATH.test(value);
+}
+
+function homeValueProblem(value: unknown, driver: Driver, at: string): string | undefined {
+  if (!HOME_DRIVERS.has(driver)) return `${at} is only allowed on claude and codex accounts`;
+  return isHomePath(value) ? undefined : `${at} is not an absolute path or ~/...`;
+}
+
+function homeProblem(entry: Record<string, unknown>, driver: Driver, at: string): string | undefined {
+  return Object.hasOwn(entry, 'home') ? homeValueProblem(entry['home'], driver, `${at}.home`) : undefined;
+}
+
+function accountLimitValueProblem(value: unknown, driver: Driver, at: string): string | undefined {
+  if (driver === 'kilo') return `${at} is not allowed on kilo accounts`;
+  return limitProblem(value, at);
+}
+
+function accountLimitProblem(entry: Record<string, unknown>, driver: Driver, at: string): string | undefined {
+  return Object.hasOwn(entry, 'limit') ? accountLimitValueProblem(entry['limit'], driver, `${at}.limit`) : undefined;
+}
+
+function accountSwarmProblem(entry: Record<string, unknown>, at: string): string | undefined {
+  return Object.hasOwn(entry, 'swarm') ? flagProblem(entry['swarm'], `${at}.swarm`) : undefined;
+}
+
+function unknownAccountKey(entry: Record<string, unknown>, at: string): string | undefined {
+  const unknown = Object.keys(entry).find((key) => !ACCOUNT_KEYS.has(key));
   return unknown === undefined ? undefined : `unknown key ${keyPath(at, unknown)}`;
 }
 
-function keyProblem(value: Record<string, unknown>, key: string, shape: Shape, at: string): string | undefined {
+function optionalAccountProblem(entry: Record<string, unknown>, driver: Driver, at: string): string | undefined {
+  return homeProblem(entry, driver, at) ?? accountLimitProblem(entry, driver, at) ?? accountSwarmProblem(entry, at);
+}
+
+function accountFieldsProblem(entry: Record<string, unknown>, at: string, seen: Set<string>): string | undefined {
+  const required = idProblem(entry, at, seen) ?? driverProblem(entry, at);
+  return required ?? optionalAccountProblem(entry, entry['driver'] as Driver, at);
+}
+
+function accountEntryProblem(entry: unknown, index: number, seen: Set<string>): string | undefined {
+  const at = `accounts[${index}]`;
+  if (!isPlainObject(entry)) return `${at} is not a JSON object`;
+  const problem = unknownAccountKey(entry, at) ?? accountFieldsProblem(entry, at, seen);
+  if (problem === undefined) seen.add(entry['id'] as string);
+  return problem;
+}
+
+function accountsListProblem(entries: unknown[]): string | undefined {
+  const seen = new Set<string>();
+  for (let index = 0; index < entries.length; index += 1) {
+    const problem = accountEntryProblem(entries[index], index, seen);
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+function accountsProblem(value: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(value, 'accounts')) return 'accounts is missing';
+  const entries = value['accounts'];
+  if (!Array.isArray(entries) || entries.length === 0) return 'accounts is not a non-empty array';
+  return accountsListProblem(entries);
+}
+
+function unknownKeyProblem(value: Record<string, unknown>, fields: Fields, at: string): string | undefined {
+  const unknown = Object.keys(value).find((key) => !Object.hasOwn(fields, key));
+  return unknown === undefined ? undefined : `unknown key ${keyPath(at, unknown)}`;
+}
+
+function keyProblem(value: Record<string, unknown>, key: string, field: Field, at: string): string | undefined {
   const path = keyPath(at, key);
-  if (Object.hasOwn(value, key)) return problemIn(value[key], shape, path);
-  return OPTIONAL.has(shape) ? undefined : `${path} is missing`;
+  if (Object.hasOwn(value, key)) return field.check(value[key], path);
+  return field.optional === true ? undefined : `${path} is missing`;
 }
 
-function childProblem(value: Record<string, unknown>, shape: Record<string, Shape>, at: string): string | undefined {
-  return Object.entries(shape).map(([key, child]) => keyProblem(value, key, child, at)).find((problem) => problem !== undefined);
+function childProblem(value: Record<string, unknown>, fields: Fields, at: string): string | undefined {
+  return Object.entries(fields).map(([key, field]) => keyProblem(value, key, field, at)).find((problem) => problem !== undefined);
 }
 
-function objectProblem(value: unknown, shape: Record<string, Shape>, at: string): string | undefined {
-  if (!isPlainObject(value)) return `${at || 'the file'} is not a JSON object`;
-  return unknownKeyProblem(value, shape, at) ?? childProblem(value, shape, at);
+function objectProblem(value: unknown, fields: Fields, at: string): string | undefined {
+  if (!isPlainObject(value)) return `${at} is not a JSON object`;
+  return unknownKeyProblem(value, fields, at) ?? childProblem(value, fields, at);
 }
 
-function sectionOf(shape: Record<string, Shape>): (value: unknown, at: string) => string | undefined {
-  return (value, at) => objectProblem(value, shape, at);
+function required(check: Validator): Field {
+  return { check };
 }
 
-const LEAF_PROBLEMS: Record<Leaf, (value: unknown, at: string) => string | undefined> = {
-  line: lineProblem,
-  limit: limitProblem,
-  swarm: sectionOf(SWARM_SHAPE),
-  lab: labProblem,
-  headless: sectionOf(keyed(HEADLESS_COMMANDS, 'template')),
-  trip: tripProblem,
-  minLeft: percentProblem,
-  ids: idsProblem,
-  caps: sectionOf(keyed([...ROUTED_IDS, DEFAULT_KEY], 'cap')),
-  cap: capProblem,
-  burns: sectionOf(keyed([...ROUTED_IDS, DEFAULT_KEY], 'burn')),
-  burn: percentProblem,
-  template: sectionOf(TEMPLATE_SHAPE),
-  args: argsProblem,
-  flag: flagProblem
-};
+function optional(check: Validator): Field {
+  return { check, optional: true };
+}
 
-function problemIn(value: unknown, shape: Shape, at: string): string | undefined {
-  return typeof shape === 'string' ? LEAF_PROBLEMS[shape](value, at) : objectProblem(value, shape, at);
+function keyed(keys: readonly string[], field: Field): Fields {
+  return Object.fromEntries(keys.map((key) => [key, field]));
+}
+
+function objectOf(fields: Fields): Validator {
+  return (value, at) => objectProblem(value, fields, at);
+}
+
+const ROUTE_ENTRY = objectOf({ standard: required(lineProblem), max: required(lineProblem) });
+const TEMPLATE = objectOf({ before: required(argsProblem), after: required(argsProblem), stdin: required(flagProblem) });
+const HIGH_SECTION = objectOf(keyed(HIGH_CHAIN.map((entry) => entry.name), required(lineProblem)));
+const HEADLESS_SECTION = objectOf(keyed(HEADLESS_COMMANDS, optional(TEMPLATE)));
+
+function swarmSection(ids: readonly string[]): Validator {
+  const keys = [...ids, DEFAULT_KEY];
+  return objectOf({
+    trip: optional(tripProblem),
+    minLeft: optional(percentProblem),
+    cap: optional(objectOf(keyed(keys, optional(capProblem)))),
+    burnPerSeatHour: optional(objectOf(keyed(keys, optional(percentProblem))))
+  });
+}
+
+function topFields(ids: readonly string[]): Fields {
+  return {
+    route: required(objectOf(keyed(ids, required(ROUTE_ENTRY)))),
+    high: required(HIGH_SECTION),
+    swarm: optional(swarmSection(ids)),
+    lab: optional(labProblem),
+    headless: optional(HEADLESS_SECTION)
+  };
+}
+
+function unknownTopKey(value: Record<string, unknown>): string | undefined {
+  const unknown = Object.keys(value).find((key) => !TOP_KEYS.has(key));
+  return unknown === undefined ? undefined : `unknown key ${unknown}`;
+}
+
+function routesProblem(value: unknown): string | undefined {
+  if (!isPlainObject(value)) return 'the file is not a JSON object';
+  const bad = unknownTopKey(value) ?? accountsProblem(value);
+  if (bad !== undefined) return bad;
+  const ids = (value['accounts'] as AccountConfig[]).map(({ id }) => id);
+  return childProblem(value, topFields(ids), '');
 }
 
 function attempted<T>(action: () => T, fault: RoutesFault): { value: T } | { fault: RoutesFault } {
@@ -962,7 +1112,7 @@ function attempted<T>(action: () => T, fault: RoutesFault): { value: T } | { fau
 function routesIn(text: string, path: string): Routes {
   const json = attempted((): unknown => JSON.parse(text), { path, problem: 'is not valid JSON' });
   if ('fault' in json) return json;
-  const problem = problemIn(json.value, routesShape(), '');
+  const problem = routesProblem(json.value);
   return problem === undefined ? { lines: json.value as RouteLines } : { fault: { path, problem } };
 }
 
