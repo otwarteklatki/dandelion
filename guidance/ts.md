@@ -1,6 +1,6 @@
 # TypeScript best practices
 
-Applied by the marestail `practices` judge to `*.ts`/`*.tsx` changes. Verified against TypeScript 5.8+, React 19.2, Next.js 16, Node 24 LTS (September 2026). React rules apply only to React code; Next.js rules only in a Next.js app.
+Applies to `*.ts`/`*.tsx` changes. Verified against TypeScript 5.8+, React 19.2, Next.js 16, Node 24 LTS (September 2026). React rules apply only to React code; Next.js rules only in a Next.js app.
 
 Ground rules: TypeScript's type system is structural and types are erased at runtime — any matching shape satisfies an interface, and no interface check exists at runtime. OOP territory shrinks toward the UI: never classes in React components, hooks, stores, or route handlers; classes shine in the domain model, data access, and the error hierarchy that crosses every layer.
 

@@ -8,13 +8,13 @@ Why: `route` answers for one launch. A swarm holds many launches at once and mus
 
 Three optional sections join `route` and `high`. They are checked as strictly as the rest of the file: an unknown key, a wrong type or an out-of-range number is the usual `dandelion: routes file <path>: <what is wrong>` with exit 2, for every command that reads the file. A missing section or key takes its default: `trip` 80, `minLeft` 5, `exclude` [], `cap.default` 2 (kilo 1 unless it has its own key), `burnPerSeatHour.default` 10, `lab` {}, `headless` {}.
 
-Shipped content for the first two:
+Historical example for the first two (with anonymized account aliases `claude-team` and `codex-team`, not shipped account ids):
 
 ```json
 "swarm": {
   "trip": 80,
   "minLeft": 5,
-  "exclude": ["claude-work", "claude-animus", "codex-animus"],
+  "exclude": ["claude-work", "claude-team", "codex-team"],
   "cap": { "claude": 4, "codex": 3, "cursor": 3, "agy": 3, "kilo": 1, "default": 2 },
   "burnPerSeatHour": { "default": 10 }
 },
@@ -25,9 +25,9 @@ Shipped content for the first two:
 ```
 
 - `swarm.trip` is a whole percent from 50 to 90. `minLeft` and every `burnPerSeatHour` value are numbers from 0 to 100. Every `cap` value is a whole number from 0 to 20. `cap` and `burnPerSeatHour` keys are account ids or `default`; `exclude` holds account ids.
-- `lab` keys are model-name prefixes and values are lab names (`^[a-z0-9-]+$`). A seat's lab comes from its model, not its CLI: claude-deepseek runs the claude CLI on a DeepSeek model, so its lab is `deepseek`. The longest matching prefix wins, and a model with no match has lab `unknown`.
+- `lab` keys are model-name prefixes and values are lab names (`^[a-z0-9-]+$`). A seat's lab comes from its model, not its CLI: an account such as the anonymized historical alias `claude-vendor-a` runs the claude CLI on a DeepSeek model, so its lab is `deepseek`. The longest matching prefix wins, and a model with no match has lab `unknown`.
 - `headless` keys are CLI command names (`claude`, `codex`, `cursor-agent`, `agy`, `kimi`, `grok`, `junie`, `hermes`, `kilo`). A template is `{ "before": string[], "after": string[], "stdin": boolean }`. The shipped file holds only the templates proven to work on this machine by running each CLI for real (see the README Seats section for which ones and which CLIs are left out).
-- The shipped `exclude` keeps the work accounts out of every swarm. A caller lifts that for one call with `--include`.
+- In this historical example, `exclude` keeps the work and team accounts out of every swarm. A caller lifts that for one call with `--include`.
 
 ## `dandelion seats <N>`
 

@@ -40,6 +40,8 @@ Feature: 022 - hand out swarm seats, and launch one seat headless
     prompt never routes to an inline-template account. When none of the others routes, it prints `none` and exits 1. With
     `--seat` nothing is re-routed: an inline template still exits 2 with the prompt-too-long line. A prompt of at most 120000
     bytes routes as before.
+  - Historical note: `codex-team` below is an anonymized alias for a secondary codex account from the original setup, not a shipped
+    account id.
 
   Background:
     Given a fixture routes file "F" through DANDELION_ROUTES_FILE with the lines of qa/routes.fixture.json, no `swarm` section
@@ -193,9 +195,9 @@ Feature: 022 - hand out swarm seats, and launch one seat headless
 
   Scenario: run --headless builds argv from the template and launches in --cwd
     Given the template { "before": ["exec"], "after": ["--yes", "{promptFile}", "{prompt}"], "stdin": true } for codex
-    When the user runs `dandelion run --headless --seat "model-i high codex-animus" --prompt-file p --cwd d`
+    When the user runs `dandelion run --headless --seat "model-i high codex-team" --prompt-file p --cwd d`
     Then codex runs in d as `codex exec --model model-i -c model_reasoning_effort=high --yes <absolute p> <contents of p>`
-    And its stdin is the prompt file, its env has CODEX_HOME set to the animus home and PWD set to d, and its stdout and stderr
+    And its stdin is the prompt file, its env has CODEX_HOME set to the team home and PWD set to d, and its stdout and stderr
       pass through
 
   Scenario: run --headless without --seat launches what plain run would

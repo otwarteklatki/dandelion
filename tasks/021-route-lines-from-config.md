@@ -4,11 +4,11 @@ After this task, changing which model dandelion routes to is a one-line edit to 
 
 Why: task 020 moved three model strings and took a 44-step run, because the strings are pinned in route.ts, the README, unit tests, features 010–020, the qa procedures and e2e files, and the perf benches. The model strings are data that changes every few weeks. The routing rules rarely change, so they stay in code.
 
-Build on 020 (branch `marestail/020-route-kimi-k3-grok-47`, merged first); the lines below are the post-020 lines.
+Build on 020 (merged first); the lines below are the post-020 lines.
 
 ## The file
 
-`routes.json` at the repo root, found relative to the app (not the working directory), so `node ~/workspace/dandelion-stable/src/main.ts route` from any folder reads dandelion-stable's file. `DANDELION_ROUTES_FILE` points at a different file instead; unset or empty means the shipped one.
+`routes.json` at the repo root, found relative to the app (not the working directory), so `node /path/to/dandelion/src/main.ts route` from any folder reads that checkout's file. `DANDELION_ROUTES_FILE` points at a different file instead; unset or empty means the shipped one.
 
 Shipped content:
 
@@ -44,18 +44,17 @@ A route pointing at a model nobody asked for is worse than no route, so a bad fi
 
 - Missing file, unreadable file, or invalid JSON: `route` and `route --high` print nothing on stdout, print `dandelion: routes file <path>: <what is wrong>` on stderr, and exit 2. Exit 1 stays reserved for `none`.
 - A routed provider id or a `high` entry that is missing, a `standard`/`max`/line that is not a non-empty string, or a key dandelion does not know (a typo such as `claude-wrok`): the same error, naming the key.
-- A line that is not one or two words separated by a single space (`<model>` or `<model> <effort>`), such as `claude-opus-5-5 high extra` or a line with a leading space: the same error, naming the key. marestail splits the printed line on whitespace and needs two or three words in total including the provider id (see below), so a three-word line in the file would crash a marestail run in the middle of a step.
+- A line that is not one or two words separated by a single space (`<model>` or `<model> <effort>`), such as `claude-opus-5-5 high extra` or a line with a leading space: the same error, naming the key. Downstream callers split the printed line on whitespace and expect two or three words in total including the provider id (see below), so a three-word line in the file would break a caller mid-run.
 - The live dashboard still shows every usage panel; the two route boxes show the same message in place of a line. `--once` shows it too.
 
-## How marestail reads it
+## How callers read it
 
-marestail is the main consumer (`marestail/route.py`, checked on 2026-09-28). This task must keep it working without a marestail change:
+External callers read `dandelion route` and `dandelion route --high` output and must keep working without changes:
 
-- marestail runs `dandelion route` or `dandelion route --high` with its working directory set to **the repo being worked on**, not dandelion. It runs `dandelion` from PATH, which is an `npm link` symlink to `~/workspace/dandelion/src/main.ts`, or `$MARESTAIL_DANDELION`, which is usually `~/workspace/dandelion-stable/src/main.ts`. So `routes.json` is found from the real path of `main.ts` after following symlinks. It is never found from the working directory or from the symlink's own folder. A QA case runs `route` through a symlinked bin from an unrelated working directory and gets the lines from the checkout's `routes.json`.
-- It takes the last non-empty stdout line, `none` means no quota, and anything else is split on whitespace into `<model> [effort] <provider>`: two or three words, with the second word as the effort. The line-shape rule above keeps every configured line inside that.
-- The provider id must be one marestail has a backend for. marestail main knows claude, claude-work, agy, kimi, grok and cursor. The `marestail/green-the-repo` branch adds junie and hermes. This task adds no provider ids.
-- A non-zero exit other than `none` is treated like having no quota: marestail waits 10 minutes and retries, up to 12 times, and logs the stderr. So a broken `routes.json` stalls a routed marestail run for up to two hours instead of stopping it; the stderr message is what tells the person why. Making marestail stop at once on exit 2 is a marestail change and is out of scope here.
-- `MARESTAIL_DANDELION=~/workspace/dandelion-stable/src/main.ts` runs read dandelion-stable's `routes.json`, so after this merges, moving dandelion-stable forward is what switches marestail to Opus 5.5.
+- Callers run `dandelion route` or `dandelion route --high` with their working directory set to **the repo being worked on**, not dandelion, invoking `dandelion` through a symlinked `bin` on PATH or by path to a checkout's `src/main.ts`. So `routes.json` is found from the real path of `main.ts` after following symlinks. It is never found from the working directory or from the symlink's own folder. A QA case runs `route` through a symlinked bin from an unrelated working directory and gets the lines from the checkout's `routes.json`.
+- A caller takes the last non-empty stdout line; `none` means no quota, and anything else is split on whitespace into `<model> [effort] <provider>`: two or three words, with the second word as the effort. The line-shape rule above keeps every configured line inside that.
+- This task adds no provider ids; every provider id stays one that existing callers know (`claude`, `claude-work`, `agy`, `kimi`, `grok`, `cursor`, `junie`, `hermes`).
+- A caller may treat a non-zero exit other than `none` like having no quota and retry while logging stderr, so a broken `routes.json` prints a clear stderr message explaining what is wrong.
 
 ## Living surfaces
 
@@ -68,5 +67,5 @@ marestail is the main consumer (`marestail/route.py`, checked on 2026-09-28). Th
 ## Must not break
 
 - Decision logic: evaporation with the sub-97% weekly rule, headroom bindings, the inclusive 90% rolling trip, the `--high` chain order, providers, matcher and trip, eligibility toggles and the state file, ties by dashboard order, `none` with exit 1.
-- Output shape: `<line> <provider id>`, `none` alone. marestail parses it (`--model dandelion/route`), so apart from the claude lines, the shipped file prints exactly the strings 020 prints today.
+- Output shape: `<line> <provider id>`, `none` alone. Callers parse this format directly, so apart from the claude lines, the shipped file prints exactly the strings 020 prints today.
 - Every probe, the dashboard layout, and the route boxes apart from the error case.

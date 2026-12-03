@@ -1,6 +1,6 @@
 # 001 — scaffold the app, ship the first gauge (kilo)
 
-The repo has marestail config but no code yet. After this task a user can run one command and see a styled terminal dashboard showing their **kilo** API balance, rendered from live probe data. This is the first vertical slice: scaffolding, domain model, one probe, one renderer, one-shot output.
+The repo has no code yet. After this task a user can run one command and see a styled terminal dashboard showing their **kilo** API balance, rendered from live probe data. This is the first vertical slice: scaffolding, domain model, one probe, one renderer, one-shot output.
 
 ## User outcome
 
@@ -62,5 +62,5 @@ Mission-control gauge-cluster aesthetic, fixed 72-column layout, works on a plai
 
 ## Must not break
 
-- `marestail.toml`, `sonar-project.properties`, `guidance/` are frozen.
+- `sonar-project.properties` and `guidance/` are frozen.
 - No runtime dependencies; no network calls in this slice.

@@ -9,8 +9,8 @@ Junie home is `DANDELION_JUNIE_HOME`, default `~/.junie`. Read through the injec
 1. Read `<junie home>/sessions/index.jsonl`, one JSON object per line. Verified line shapes (extra fields must be tolerated):
 
 ```json
-{"sessionId":"session-260918-134553-1s9i","createdAt":1789735553568,"updatedAt":1789735558242,"projectDir":"/home/max/workspace/dandelion","taskName":"Respond with Pong Only"}
-{"sessionId":"session-260918-134317-13tz","createdAt":1789735398143,"updatedAt":1789735405438,"projectDir":"/home/max/workspace","taskName":"Quota Management Task","status":"Sending LLM request"}
+{"sessionId":"session-260918-134553-1s9i","createdAt":1789735553568,"updatedAt":1789735558242,"projectDir":"/home/user/workspace/dandelion","taskName":"Respond with Pong Only"}
+{"sessionId":"session-260918-134317-13tz","createdAt":1789735398143,"updatedAt":1789735405438,"projectDir":"/home/user/workspace","taskName":"Quota Management Task","status":"Sending LLM request"}
 ```
 
 2. Visit the sessions newest `updatedAt` first. For each, read `<junie home>/sessions/<sessionId>/events.jsonl` and scan **backwards** (newest last) for the most recent line whose `completion.quota.type` ends with `TaskQuotaSnapshot.JetBrains` and whose `completion.quota.balanceLeft` is a finite number of at least 0. Stop at the first session that has one. Verified event shape, one line, shortened here to the fields that matter:

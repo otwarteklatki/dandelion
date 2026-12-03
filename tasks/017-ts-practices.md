@@ -1,6 +1,6 @@
 # 017 — apply the TypeScript practices rulebook
 
-This task changes no user-visible behaviour. After it, every TypeScript file under `src/` that this branch touches complies with `guidance/ts.md` (`TS-1`…`TS-48`), and `marestail` practices on that diff PASSes.
+This task changes no user-visible behaviour. After it, every TypeScript file under `src/` that this branch touches complies with `guidance/ts.md` (`TS-1`…`TS-48`), and the practices check on that diff passes.
 
 The rulebook is already in the repo. This task is the pass that applies it: unions over enums, `satisfies` over `as`, schema at the edges, no classes in the TUI layer, derive-don't-duplicate, no barrel `index.ts` in app code, and the rest of the numbered rules. React and Next.js rules do not apply (this is a Node TUI).
 
@@ -17,6 +17,6 @@ The rulebook is already in the repo. This task is the pass that applies it: unio
 
 ## Done when
 
-- `marestail` practices PASSes on the task diff against `guidance/ts.md`.
+- The practices check passes on the task diff against `guidance/ts.md`.
 - `node qa/e2e.mjs` still passes. Existing unit tests still pass.
 - A user running the dashboard or `dandelion route` cannot tell this task ran, except the code is stricter against the rulebook.
