@@ -10,7 +10,7 @@ import type { ProbeIo } from '../probes/index.ts';
 const NOW = '2026-10-29T10:00:00.000Z';
 const CLOCK = { now: NOW, zone: 'UTC' };
 const ROUTES_FILE = fileURLToPath(new URL('../routes.fixture.json', import.meta.url));
-const IDS = ['claude', 'claude-work', 'claude-animus', 'claude-deepseek', 'claude-ollama', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
+const IDS = ['claude', 'claude-work', 'claude-animus', 'agy', 'kimi', 'grok', 'codex', 'codex-animus', 'cursor', 'junie', 'hermes', 'kilo'];
 const COMMANDS = ['claude', 'codex', 'cursor-agent', 'agy', 'kimi', 'grok', 'junie', 'hermes', 'kilo'];
 
 const DEFAULTS = { mode: 'pack', requested: 3, json: false, why: false, held: {}, cap: {}, include: [], exclude: [], trip: undefined, maxAge: undefined };

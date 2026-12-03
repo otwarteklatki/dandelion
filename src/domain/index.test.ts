@@ -424,6 +424,7 @@ describe('routeLine', () => {
   it.each([
     ['claude', 'model-a high', 'model-a max'],
     ['claude-work', 'model-a high', 'model-a max'],
+    ['claude-animus', 'model-a high', 'model-a max'],
     ['agy', 'model-c high', 'model-c max'],
     ['kimi', 'model-d max', 'model-d max'],
     ['grok', 'model-e xhigh', 'model-e xhigh'],
@@ -556,6 +557,7 @@ describe('routeLine', () => {
     ['claude-work headroom', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-work: rolling 10 @-, weekly 5 @${IN_72H}; agy: rolling 15 @-, weekly 20 @${IN_72H}`, 'model-b high claude-work'],
     ['claude-animus headroom', `claude: rolling 20 @-, weekly 30 @${IN_72H}; claude-work: rolling 30 @-, weekly 30 @${IN_72H}; claude-animus: rolling 10 @-, weekly 5 @${IN_72H}`, 'model-b high claude-animus'],
     ['claude-animus session at 90% trips', `claude-animus: rolling 90 @-, weekly 0 @${IN_72H}; agy: rolling 50 @-, weekly 50 @${IN_72H}`, 'model-c high agy'],
+    ['claude-work weekly at 95% does not trip', 'claude-work: weekly 95 @2026-09-20T00:00:00.000Z', 'model-b high claude-work'],
     ['agy evaporates, tie', `agy: rolling 0 @-, weekly 90 @${IN_2H}; kimi: rolling 0 @-, weekly 90 @${IN_2H}`, 'model-c max agy'],
     ['one-word kimi line', `kimi: rolling 10 @-, weekly 10 @${IN_72H}; grok: weekly 50 @${IN_72H}`, 'model-d kimi'],
     ['grok', `grok: weekly 50 @${IN_72H}`, 'model-e xhigh grok'],
