@@ -5,7 +5,7 @@ Feature: 001 - Scaffold Kilo Probe
     And `kilo profile` output contains:
       """
       Name: Max
-      Email: yeti213@googlemail.com
+      Email: kilo-user@example.com
       Team: Personal
       Balance: $14.15
       """
@@ -60,7 +60,7 @@ Feature: 001 - Scaffold Kilo Probe
     And `kilo profile` output is exactly:
       """
       Name: Max
-      Email: yeti213@googlemail.com
+      Email: kilo-user@example.com
       Team: Personal
       """
     When the user runs `npm start`

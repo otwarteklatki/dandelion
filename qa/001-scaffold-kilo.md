@@ -11,7 +11,7 @@
    - **Action:** Create a mock executable named `kilo` early in your PATH that prints the following exact text when run with `profile`:
      ```
      Name: Max
-     Email: yeti213@googlemail.com
+     Email: kilo-user@example.com
      Team: Personal
      Balance: $14.15
      ```

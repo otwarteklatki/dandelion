@@ -1,5 +1,6 @@
 {
   "name": "dandelion",
+  "license": "MIT",
   "bin": {
     "dandelion": "src/main.ts"
   },

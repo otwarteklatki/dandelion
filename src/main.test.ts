@@ -88,7 +88,7 @@ function runWithFixtureKilo(extraEnv: NodeJS.ProcessEnv) {
   const dir = mkdtempSync(join(tmpdir(), 'dandelion-kilo-'));
   try {
     const script = join(dir, 'kilo');
-    writeFileSync(script, '#!/bin/sh\n[ "$1 $2" = "profile --json" ] || exit 2\nprintf \'{"name":"Max","email":"yeti213@googlemail.com","team":"Personal","balance":14.15}\\n\'\n');
+    writeFileSync(script, '#!/bin/sh\n[ "$1 $2" = "profile --json" ] || exit 2\nprintf \'{"name":"Max","email":"kilo-user@example.com","team":"Personal","balance":14.15}\\n\'\n');
     chmodSync(script, 0o755);
     writeFixture(dir, 'claude', "printf '%s\\n' 'Current week (all models): 86% used'");
     writeFixture(dir, 'agy', "printf 'Claude and GPT models\\tFive Hour Limit Remaining\\t25%%\\tsoon\\n'");

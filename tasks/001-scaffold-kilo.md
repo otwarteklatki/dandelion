@@ -40,7 +40,7 @@ Recipe (verified live): run `kilo profile` (20s timeout). stdout looks like:
 
 ```
 Name: Max
-Email: yeti213@googlemail.com
+Email: kilo-user@example.com
 Team: Personal
 Balance: $14.15
 ```

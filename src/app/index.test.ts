@@ -21,7 +21,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const NOW = '2026-09-13T10:00:00.000Z';
-const PROFILE = JSON.stringify({ name: 'Max', email: 'yeti213@googlemail.com', team: 'Personal', balance: 14.15 });
+const PROFILE = JSON.stringify({ name: 'Max', email: 'kilo-user@example.com', team: 'Personal', balance: 14.15 });
 const KIMI_BODY = JSON.stringify({
   code: 0,
   msg: 'success',
@@ -1510,7 +1510,7 @@ describe('wiring', () => {
     expect(output).toContain(`balance $14.15${' '.repeat(72 - 'balance $14.15'.length)}`);
     expect(output).toContain('\x1b[90mapi balance · kilo\x1b[0m');
     expect(output).not.toContain('71%');
-    expect(output).not.toContain('yeti213@googlemail.com');
+    expect(output).not.toContain('kilo-user@example.com');
   });
 
   it('ignores the legacy Kilo reference setting', async () => {
@@ -1536,7 +1536,7 @@ describe('wiring', () => {
   });
 
   it('renders a dim unavailable panel for unparseable output', async () => {
-    const output = await runApp(profileRunner('Name: Max\nEmail: yeti213@googlemail.com\nTeam: Personal\n'), {}, NOW);
+    const output = await runApp(profileRunner('Name: Max\nEmail: kilo-user@example.com\nTeam: Personal\n'), {}, NOW);
     expect(output).toContain('\x1b[90m');
     expect(output).toContain('Could not parse balance from output');
     expect(output).not.toContain('█');
